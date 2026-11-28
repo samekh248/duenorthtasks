@@ -36,6 +36,8 @@ import app.duenorth.tasks.ui.settings.LicensesScreen
 import app.duenorth.tasks.ui.settings.SettingsScreen
 import app.duenorth.tasks.ui.shade.ListShadeScreen
 import app.duenorth.tasks.ui.share.CodeShareScreen
+import app.duenorth.tasks.ui.share.GroupGate
+import app.duenorth.tasks.ui.share.GroupScreen
 import app.duenorth.tasks.ui.share.InviteScreen
 import app.duenorth.tasks.ui.share.PairedPhonesScreen
 import app.duenorth.tasks.ui.share.ScanScreen
@@ -72,6 +74,7 @@ object Routes {
     const val CODE = "code/{list}"
     const val SCAN = "scan"
     const val PAIRED = "settings/paired"
+    const val GROUP = "group/{list}"
 
     fun list(id: String) = "list/$id"
 
@@ -95,6 +98,9 @@ object Routes {
 
     /** Share [listId] by QR code over Wi-Fi (spec 013). */
     fun code(listId: String) = "code/$listId"
+
+    /** Put [listId] in a group (spec 013). */
+    fun group(listId: String) = "group/$listId"
 
     fun reorderLists(from: String?) = if (from == null) "lists/reorder" else "lists/reorder?from=$from"
 }
@@ -247,7 +253,8 @@ fun DueNorthNavHost(
                     onClosed = { nav.closeIfOn(entry) },
                     onShade = { id -> nav.navigate(Routes.listShade(id)) },
                     onShareByTap = shareByTap,
-                    onShareByCode = shareByCode
+                    onShareByCode = shareByCode,
+                    onPutInGroup = { id: String -> nav.navigate(Routes.group(id)) }.takeIf { tap.local }
                 )
             }
         }
@@ -261,10 +268,22 @@ fun DueNorthNavHost(
                 }
             )
         ) { entry ->
-            Page(this) { TapScreen(onDone = { nav.closeIfOn(entry) }) }
+            val sharing = entry.arguments?.getString("list") != null
+            Page(this) {
+                if (sharing) {
+                    GroupGate("share by tap", "DUE NORTH", { TapScreen(onDone = { nav.closeIfOn(entry) }) })
+                } else {
+                    TapScreen(onDone = { nav.closeIfOn(entry) })
+                }
+            }
         }
         composable(Routes.CODE) { entry ->
-            Page(this) { CodeShareScreen(onDone = { nav.closeIfOn(entry) }) }
+            Page(this) {
+                GroupGate("share by code", "DUE NORTH", { CodeShareScreen(onDone = { nav.closeIfOn(entry) }) })
+            }
+        }
+        composable(Routes.GROUP) { entry ->
+            Page(this) { GroupScreen(onDone = { nav.closeIfOn(entry) }) }
         }
         composable(Routes.SCAN) { entry ->
             Page(this) { ScanScreen(onDone = { nav.closeIfOn(entry) }) }

@@ -96,7 +96,9 @@ class ReaderSession(
             val rows = store.read(id) ?: throw IllegalArgumentException("no list $id")
             val group = engine.group(id)
             if (group == null) {
-                val names = engine.roster(id).let { r -> r.members.mapNotNull { r.name(it) } }.ifEmpty { listOf(myName) }
+                val names = engine.roster(id).let { r ->
+                    r.members.mapNotNull { r.name(it) }
+                }.ifEmpty { listOf(myName) }
                 InvitePreview(id, rows.title, rows.tasks.size, names)
             } else {
                 // A group goes whole (spec 013): every list in it, and everyone in any of them.

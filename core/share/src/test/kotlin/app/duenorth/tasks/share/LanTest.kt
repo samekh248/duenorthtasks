@@ -263,7 +263,14 @@ class LanTest {
         // Dustin adds Sam to the group by code too.
         val samCode = PairingCode.create(dustin.id, "127.0.0.1", 9)
         over(CardSession(sam.store, sam.id, { sam.name }, Card(), mode = LinkMode.qrScanner(samCode))) {
-            ReaderSession(dustin.store, dustin.id, dustin.name, Reader(), pollMs = 0, mode = LinkMode.qrSharer(samCode.secret))
+            ReaderSession(
+                dustin.store,
+                dustin.id,
+                dustin.name,
+                Reader(),
+                pollMs = 0,
+                mode = LinkMode.qrSharer(samCode.secret)
+            )
                 .share(it, "L")
         }
         wifiSync(dustin, alex) // Alex learns Sam is in the group
@@ -284,7 +291,14 @@ class LanTest {
         pairByCode()
         // Alex, a member but not L's starter, tags L with a group of his own.
         val rogue = GroupTag("beef", "mine", alex.id.id)
-        val forged = FieldRecord("L", Fields.LIST, Fields.GROUP, rogue.encode(), Hlc(System.currentTimeMillis() + 60_000), alex.id.id)
+        val forged = FieldRecord(
+            "L",
+            Fields.LIST,
+            Fields.GROUP,
+            rogue.encode(),
+            Hlc(System.currentTimeMillis() + 60_000),
+            alex.id.id
+        )
             .signedBy(alex.id)
         alex.store.putRecord(forged)
         wifiSync(alex, dustin)

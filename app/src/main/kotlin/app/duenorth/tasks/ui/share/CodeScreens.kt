@@ -332,10 +332,15 @@ fun PairedPhonesPage(
         }
         if (state.groups.isNotEmpty()) {
             Label("groups")
-            Note("Each shared list is its own group. A list only goes to the people in it.")
+            Note("Everyone in a group gets every list in it, and nobody else does.")
             state.groups.forEach { group ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                     MetroText(group.title, MetroTheme.typography.body, color = MetroTheme.accent.text)
+                    MetroText(
+                        group.lists.joinToString(", "),
+                        MetroTheme.typography.caption,
+                        color = MetroTheme.colors.foreground
+                    )
                     MetroText(
                         group.members.joinToString(" · "),
                         MetroTheme.typography.caption,

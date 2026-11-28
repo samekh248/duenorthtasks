@@ -82,7 +82,7 @@ data class PairedPhone(
 )
 
 @Immutable
-data class PairGroup(val listId: String, val title: String, val members: List<String>)
+data class PairGroup(val id: String, val title: String, val lists: List<String>, val members: List<String>)
 
 @Immutable
 data class PairedPhonesState(val phones: List<PairedPhone> = emptyList(), val groups: List<PairGroup> = emptyList())
@@ -101,9 +101,29 @@ class PairedPhonesViewModel @Inject constructor(
             .map { (peers, lists) ->
                 val me = identity.get().id
                 val groups = lists.filter { !it.left }.map { shared ->
-                    val roster = Roster(store.roster(shared.listId))
+                    val roster = engine.roster(shared.listId)
                     val title = store.read(shared.listId)?.title ?: "a list"
                     Triple(shared.listId, title, roster)
+                }
+                fun nameOf(id: String) = if (id ==
+                    me
+                ) {
+                    "you"
+                } else {
+                    groups.firstNotNullOfOrNull { it.third.name(id) } ?: "someone"
+                }
+                // Real groups (spec 013), then lists shared on their own before groups, each its own group.
+                val real = engine.groups()
+                val grouped = real.flatMap { it.lists }.toSet()
+                val pairGroups = real.map { g ->
+                    PairGroup(
+                        g.tag.id,
+                        g.tag.name,
+                        g.lists.map { id -> groups.firstOrNull { it.first == id }?.second ?: "a list" },
+                        g.members.keys.map(::nameOf)
+                    )
+                } + groups.filter { it.first !in grouped }.map { (id, title, roster) ->
+                    PairGroup(id, title, listOf(title), roster.members.map(::nameOf))
                 }
                 PairedPhonesState(
                     phones = peers.map { peer ->
@@ -111,18 +131,18 @@ class PairedPhonesViewModel @Inject constructor(
                         PairedPhone(
                             id = peer.id,
                             name = peer.name.ifBlank { "a phone" },
-                            groups = theirs.map { it.second },
+                            groups = pairGroups.filter { g ->
+                                peer.id in
+                                    real.firstOrNull { it.tag.id == g.id }?.members.orEmpty() ||
+                                    theirs.any { it.first == g.id }
+                            }
+                                .map { it.title },
                             startedByMe = theirs.filter { it.third.owner == me }.map { it.second },
                             lastSync = peer.lastTapAt
                         )
                     }.sortedBy { it.name.lowercase() },
-                    groups = groups.map { (id, title, roster) ->
-                        PairGroup(
-                            id,
-                            title,
-                            roster.members.map { if (it == me) "you" else roster.name(it) ?: "someone" }
-                                .sortedWith(compareBy({ it != "you" }, { it.lowercase() }))
-                        )
+                    groups = pairGroups.map { g ->
+                        g.copy(members = g.members.sortedWith(compareBy({ it != "you" }, { it.lowercase() })))
                     }.sortedBy { it.title.lowercase() }
                 )
             }

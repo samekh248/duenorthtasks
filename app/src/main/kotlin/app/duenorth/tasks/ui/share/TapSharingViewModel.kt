@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -37,7 +38,11 @@ data class TapSharingState(
     val members: List<TapMember> = emptyList(),
     val canRemove: Boolean = false,
     val full: Boolean = false,
-    val syncCompleted: Boolean = true
+    val syncCompleted: Boolean = true,
+    /** The group's name when the list is in one (spec 013). */
+    val group: String? = null,
+    /** This phone may put the list in a group: it isn't shared yet, or this phone started it. */
+    val canGroup: Boolean = true
 )
 
 /** The "shared by tap" section of a list's sharing page (spec 011 US3, FR-808, FR-810). */
@@ -55,10 +60,10 @@ class TapSharingViewModel @Inject constructor(
         store.observeSharedLists(),
         store.observeRoster(listId),
         store.observePeers()
-    ) { lists, entries, peers ->
+    ) { lists, _, peers ->
         val list = lists.firstOrNull { it.listId == listId }?.takeIf { !it.left } ?: return@combine TapSharingState()
         val me = identity.get().id
-        val roster = Roster(entries)
+        val roster = engine.roster(listId)
         val lastTaps = peers.associate { it.id to it.lastTapAt }
         val members = roster.members.map { id ->
             TapMember(
@@ -75,9 +80,11 @@ class TapSharingViewModel @Inject constructor(
             members = members,
             canRemove = roster.owner == me,
             full = members.size >= Roster.MAX_MEMBERS,
-            syncCompleted = list.syncCompleted
+            syncCompleted = list.syncCompleted,
+            group = engine.group(listId)?.name,
+            canGroup = roster.owner == me
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TapSharingState())
+    }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TapSharingState())
 
     /** The removal reaches the others at the next tap with any of them. */
     fun remove(memberId: String) = io { engine.remove(listId, memberId) }

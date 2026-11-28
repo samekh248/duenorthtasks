@@ -14,16 +14,21 @@ import app.duenorth.tasks.settings.ThemeMode
 import app.duenorth.tasks.settings.ThemeSettings
 import app.duenorth.tasks.share.Answer
 import app.duenorth.tasks.share.CodeState
+import app.duenorth.tasks.share.GroupStanding
 import app.duenorth.tasks.share.ScanState
 import app.duenorth.tasks.share.TapResult
 import app.duenorth.tasks.share.TileFace
 import app.duenorth.tasks.ui.settings.SettingsContent
 import app.duenorth.tasks.ui.share.CodeSharePage
+import app.duenorth.tasks.ui.share.GroupOption
+import app.duenorth.tasks.ui.share.GroupStep
+import app.duenorth.tasks.ui.share.GroupStepState
 import app.duenorth.tasks.ui.share.PairGroup
 import app.duenorth.tasks.ui.share.PairedPhone
 import app.duenorth.tasks.ui.share.PairedPhonesPage
 import app.duenorth.tasks.ui.share.PairedPhonesState
 import app.duenorth.tasks.ui.share.ScanPage
+import app.duenorth.tasks.ui.share.TapPage
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
 import org.junit.Test
@@ -77,20 +82,39 @@ class CodePairingScreenshotTest {
 
     @Test fun pairedDark() = snap("7_paired_phones", true) { PairedPhonesPage(paired, now = now) }
 
+    @Test fun groupLight() = snap("0_pick_group", false) { groupStep() }
+
+    @Test fun groupDark() = snap("0_pick_group", true) { groupStep() }
+
+    @Composable
+    private fun groupStep() = TapPage("share by code", "DUE NORTH") {
+        GroupStep(
+            GroupStepState(
+                GroupStanding.NeedsGroup,
+                listOf(
+                    GroupOption("1", "family", "3 lists · you, Alex, Sam"),
+                    GroupOption("2", "work", "2 lists · you, Jo, Priya")
+                ),
+                listTitle = "groceries"
+            ),
+            next = "next",
+            onChoose = { _, _ -> }
+        )
+    }
+
     @Test fun settingsLight() = snap("8_settings_link", false) { settings() }
 
     @Test fun settingsDark() = snap("8_settings_link", true) { settings() }
 
     private val paired = PairedPhonesState(
         phones = listOf(
-            PairedPhone("a", "Alex", listOf("groceries", "chores"), listOf("groceries", "chores"), now - 4 * 60_000),
-            PairedPhone("j", "Jo", listOf("launch plan"), emptyList(), now - 3 * 3_600_000),
-            PairedPhone("s", "Sam", listOf("groceries"), listOf("groceries"), null)
+            PairedPhone("a", "Alex", listOf("family"), listOf("groceries", "chores"), now - 4 * 60_000),
+            PairedPhone("j", "Jo", listOf("work"), emptyList(), now - 3 * 3_600_000),
+            PairedPhone("s", "Sam", listOf("family"), listOf("groceries"), null)
         ),
         groups = listOf(
-            PairGroup("1", "chores", listOf("you", "Alex")),
-            PairGroup("2", "groceries", listOf("you", "Alex", "Sam")),
-            PairGroup("3", "launch plan", listOf("you", "Jo", "Priya"))
+            PairGroup("1", "family", listOf("groceries", "chores", "trips"), listOf("you", "Alex", "Sam")),
+            PairGroup("2", "work", listOf("launch plan", "standup notes"), listOf("you", "Jo", "Priya"))
         )
     )
 

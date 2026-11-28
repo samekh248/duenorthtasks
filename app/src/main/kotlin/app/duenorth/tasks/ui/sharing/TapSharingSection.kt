@@ -47,6 +47,8 @@ internal fun TapSharingSection(
     onAdd: () -> Unit,
     /** "share by code" (spec 013); null hides it. */
     onAddByCode: (() -> Unit)? = null,
+    /** "put in a group" (spec 013); null hides it. */
+    onPutInGroup: (() -> Unit)? = null,
     onRemove: (String) -> Unit,
     onLeave: () -> Unit,
     onSyncCompleted: (Boolean) -> Unit
@@ -54,6 +56,12 @@ internal fun TapSharingSection(
     var removing by remember { mutableStateOf<TapMember?>(null) }
     var leaving by remember { mutableStateOf(false) }
     Column(Modifier.testTag("tap-sharing"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        tap.group?.let { g ->
+            SectionLabel("group")
+            MetroText(g, MetroTheme.typography.body, color = MetroTheme.accent.text)
+            Note("Everyone in $g gets this list, and every other list in the group.")
+        }
+        if (tap.group == null && tap.canGroup) onPutInGroup?.let { MetroLink("put in a group", it) }
         if (tap.shared) {
             SectionLabel("who's in it")
             tap.members.forEach { m ->

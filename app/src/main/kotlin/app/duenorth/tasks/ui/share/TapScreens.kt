@@ -232,11 +232,20 @@ fun InviteScreen(onOpenList: (String) -> Unit, onClosed: () -> Unit, viewModel: 
     when (val s = state) {
         CardState.None -> Box(Modifier.fillMaxSize().background(MetroTheme.colors.background))
         is CardState.Invite -> TapPage("add list", "DUE NORTH") {
-            Big("Add “${s.preview.title}” from ${s.fromName}?")
-            Note(
-                "${s.preview.tasks} ${if (s.preview.tasks == 1) "task" else "tasks"}, shared with " +
-                    s.preview.members.joinToString(" and ") + ". It stays on your phones only."
-            )
+            val tasks = "${s.preview.tasks} ${if (s.preview.tasks == 1) "task" else "tasks"}"
+            if (s.preview.group != null) {
+                Big("Join ${s.preview.group} with ${s.fromName}?")
+                Note(
+                    "${s.preview.lists.size} lists: ${s.preview.lists.joinToString(", ")}. $tasks, shared with " +
+                        s.preview.members.joinToString(" and ") + ". Lists added to the group later reach you too. " +
+                        "It all stays on your phones."
+                )
+            } else {
+                Big("Add “${s.preview.title}” from ${s.fromName}?")
+                Note(
+                    "$tasks, shared with " + s.preview.members.joinToString(" and ") + ". It stays on your phones only."
+                )
+            }
             if (s.answered != null) {
                 Big(if (s.byCode) "Waiting for ${s.fromName}…" else "Keep holding…")
                 MetroProgressDots(Modifier.padding(vertical = 8.dp))

@@ -45,6 +45,8 @@ fun SharingScreen(
     onShareByTap: ((String) -> Unit)? = null,
     /** Opens share by code (spec 013); null when this phone isn't "this phone only". */
     onShareByCode: ((String) -> Unit)? = null,
+    /** "put in a group" (spec 013); null when this phone isn't "this phone only". */
+    onPutInGroup: ((String) -> Unit)? = null,
     viewModel: SharingViewModel = hiltViewModel(),
     tapModel: TapSharingViewModel = hiltViewModel()
 ) {
@@ -69,6 +71,7 @@ fun SharingScreen(
                     available = onShareByTap != null,
                     onAdd = { onShareByTap?.invoke(viewModel.listId) },
                     onAddByCode = onShareByCode?.let { open -> { open(viewModel.listId) } },
+                    onPutInGroup = onPutInGroup?.let { open -> { open(viewModel.listId) } },
                     onRemove = tapModel::remove,
                     onLeave = tapModel::leave,
                     onSyncCompleted = tapModel::setSyncCompleted
