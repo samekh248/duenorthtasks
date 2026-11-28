@@ -36,6 +36,8 @@ androidxTestCore = "1.7.0"
 ktlintPlugin = "13.1.0"
 aboutLibraries = "13.2.1"
 bouncycastle = "1.80"
+zxing = "3.5.3"
+codeScanner = "16.1.0"
 
 [libraries]
 # Compose (foundation only, no Material: constitution Principle I)
@@ -89,6 +91,11 @@ metrics-performance = { module = "androidx.metrics:metrics-performance", version
 
 # Share by tap (spec 011): X25519, Ed25519, ChaCha20-Poly1305, SHA-256 in pure Java
 bouncycastle = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
+
+# Pair by code (spec 013): draw the QR code (ZXing, pure Java) and scan one with Google's code
+# scanner, which needs no camera permission because Play services runs the camera
+zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
+code-scanner = { module = "com.google.android.gms:play-services-code-scanner", version.ref = "codeScanner" }
 
 # Tests
 junit4 = { module = "junit:junit", version.ref = "junit4" }

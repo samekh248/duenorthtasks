@@ -86,7 +86,11 @@ class TapStatusViewModel @Inject constructor(
         accounts.account,
         store.observeSharedLists()
     ) { account, shared ->
-        val available = controller.canOffer(account?.provider == ProviderKind.LOCAL)
-        TapAvailability(available, if (available) shared.filter { !it.left }.map { it.listId }.toSet() else emptySet())
+        val local = account?.provider == ProviderKind.LOCAL
+        TapAvailability(
+            available = controller.canOffer(local),
+            shared = if (local) shared.filter { !it.left }.map { it.listId }.toSet() else emptySet(),
+            local = local
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TapAvailability())
 }

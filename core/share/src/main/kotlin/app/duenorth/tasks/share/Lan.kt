@@ -152,3 +152,23 @@ fun serveStream(input: InputStream, output: OutputStream, session: CardSession) 
         Frames.write(output, session.handle(request))
     }
 }
+
+/**
+ * When paired phones look for each other in the background (spec 013 FR-1307). Both wake on the
+ * same wall-clock slots (:00, :15, :30, :45), so two phones that each run for [WINDOW_MS] meet
+ * without either listening all day.
+ */
+object WifiSlots {
+    const val SLOT_MS = 15 * 60_000L
+    const val WINDOW_MS = 90_000L
+
+    /** At least this long from now, so a run that just ended doesn't start again at once. */
+    private const val MIN_DELAY_MS = 60_000L
+
+    /** Milliseconds from [nowMs] to the start of the next slot. */
+    fun delayToNext(nowMs: Long, slotMs: Long = SLOT_MS): Long {
+        var next = (nowMs / slotMs + 1) * slotMs
+        if (next - nowMs < MIN_DELAY_MS) next += slotMs
+        return next - nowMs
+    }
+}

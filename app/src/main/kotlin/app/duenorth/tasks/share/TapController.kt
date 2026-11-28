@@ -50,13 +50,15 @@ sealed interface CardState {
         val preview: InvitePreview,
         val tiles: List<TileFace>?,
         val sharerAnswer: Boolean? = null,
-        val answered: Answer? = null
+        val answered: Answer? = null,
+        /** The invite came from a scanned code over Wi-Fi (spec 013), not a tap. */
+        val byCode: Boolean = false
     ) : CardState
 
     data class Finished(val outcome: CardOutcome) : CardState
 
-    /** The phones parted before the list arrived. Nothing was added. */
-    data object Parted : CardState
+    /** The phones parted (or the Wi-Fi link broke) before the list arrived. Nothing was added. */
+    data class Parted(val byCode: Boolean = false) : CardState
 }
 
 /**
@@ -88,6 +90,8 @@ class TapController @Inject constructor(
     val card: StateFlow<CardState> = cardState.asStateFlow()
 
     @Volatile private var cardAnswer: Answer? = null
+
+    @Volatile private var cardByCode = false
 
     // Reader side
 
@@ -159,7 +163,15 @@ class TapController @Inject constructor(
     /** A fresh session for one touch (called by [ShareCardService] on SELECT). */
     fun newCardSession(): (ByteArray) -> ByteArray {
         cardAnswer = null
+        cardByCode = false
         return CardSession(store, identity.get(), identity::nameOrDevice, cardHost)::handle
+    }
+
+    /** The scanning phone's session after it read [code] (spec 013); the invite page is the same. */
+    fun codeCardSession(code: PairingCode): CardSession {
+        cardAnswer = null
+        cardByCode = true
+        return CardSession(store, identity.get(), identity::nameOrDevice, cardHost, mode = LinkMode.qrScanner(code))
     }
 
     /** "they match, add" with the chosen mode, or "not now" ([Answer.NO]) on the invite page. */
@@ -171,7 +183,7 @@ class TapController @Inject constructor(
 
     /** The reader moved away. An unfinished invite can't finish now; the next touch starts over. */
     fun cardParted() {
-        if (cardState.value is CardState.Invite) cardState.value = CardState.Parted
+        if (cardState.value is CardState.Invite) cardState.value = CardState.Parted(cardByCode)
     }
 
     /** The invite page closed. */
@@ -183,8 +195,9 @@ class TapController @Inject constructor(
 
     private val cardHost = object : CardHost {
         override fun invite(fromName: String, preview: InvitePreview, tiles: List<TileFace>?) {
-            cardState.value = CardState.Invite(fromName, preview, tiles)
-            showInvite(fromName, preview.title)
+            cardState.value = CardState.Invite(fromName, preview, tiles, byCode = cardByCode)
+            // Someone who just scanned a code is already looking at Due North.
+            if (!cardByCode) showInvite(fromName, preview.title)
         }
 
         override fun answer(): Answer? = cardAnswer

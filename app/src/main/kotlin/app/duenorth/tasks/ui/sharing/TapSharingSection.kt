@@ -30,9 +30,9 @@ import app.duenorth.tasks.ui.share.TapSharingState
 internal fun tapStatus(tap: TapSharingState, available: Boolean): Pair<String, String> = when {
     tap.shared -> {
         val others = tap.members.count { !it.isMe }
-        "shared by tap" to "with $others ${if (others == 1) "person" else "people"}, on your phones only"
+        "shared phone to phone" to "with $others ${if (others == 1) "person" else "people"}, on your phones only"
     }
-    available -> "only you" to "tap phones with someone to share it"
+    available -> "only you" to "share it by tap or by code"
     else -> "only you" to "this phone can't share by tap"
 }
 
@@ -45,6 +45,8 @@ internal fun TapSharingSection(
     tap: TapSharingState,
     available: Boolean,
     onAdd: () -> Unit,
+    /** "share by code" (spec 013); null hides it. */
+    onAddByCode: (() -> Unit)? = null,
     onRemove: (String) -> Unit,
     onLeave: () -> Unit,
     onSyncCompleted: (Boolean) -> Unit
@@ -58,10 +60,12 @@ internal fun TapSharingSection(
                 MemberRow(m, canRemove = tap.canRemove && !m.isMe) { removing = m }
             }
         }
-        if (available) {
-            when {
-                tap.full -> Note("The list has 8 people, the most it can have.")
-                else -> MetroLink(if (tap.shared) "add someone" else "share by tap", onAdd)
+        when {
+            !available && onAddByCode == null -> Unit
+            tap.full -> Note("The list has 8 people, the most it can have.")
+            else -> {
+                if (available) MetroLink(if (tap.shared) "add someone by tap" else "share by tap", onAdd)
+                onAddByCode?.let { MetroLink(if (tap.shared) "add someone by code" else "share by code", it) }
             }
         }
         if (tap.shared) {

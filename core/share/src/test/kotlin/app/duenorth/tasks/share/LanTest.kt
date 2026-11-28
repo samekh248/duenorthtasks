@@ -201,8 +201,18 @@ class LanTest {
         pairByCode()
         val captured = mutableListOf<ByteArray>()
         val first = over(CardSession(alex.store, alex.id, { alex.name }, Card(null), mode = LinkMode.WIFI)) { link ->
-            val recording = ReaderLink { req -> captured += req; link.exchange(req) }
-            ReaderSession(dustin.store, dustin.id, dustin.name, Reader(), pollMs = 0, mode = LinkMode.WIFI).sync(recording)
+            val recording = ReaderLink { req ->
+                captured += req
+                link.exchange(req)
+            }
+            ReaderSession(
+                dustin.store,
+                dustin.id,
+                dustin.name,
+                Reader(),
+                pollMs = 0,
+                mode = LinkMode.WIFI
+            ).sync(recording)
         }
         assertTrue(first is TapResult.Synced)
         // Someone on the network replays Dustin's recorded messages to Alex's phone: the fresh
@@ -211,5 +221,24 @@ class LanTest {
         replayed.handle(captured[0])
         assertThrows<SecurityException> { replayed.handle(captured[1]) }
         assertTrue(replayed.isFinished)
+    }
+}
+
+class WifiSlotsTest {
+    private val slot = WifiSlots.SLOT_MS
+
+    @Test
+    fun `two phones pick the same slot whenever they last ran`() {
+        val base = 1_800_000_000_000L / slot * slot
+        val a = base + 2 * 60_000 + WifiSlots.delayToNext(base + 2 * 60_000)
+        val b = base + 9 * 60_000 + WifiSlots.delayToNext(base + 9 * 60_000)
+        assertEquals(a, b)
+        assertEquals(base + slot, a)
+    }
+
+    @Test
+    fun `a run that just ended waits for the slot after`() {
+        val base = 1_800_000_000_000L / slot * slot
+        assertEquals(slot + 30_000, WifiSlots.delayToNext(base + slot - 30_000))
     }
 }

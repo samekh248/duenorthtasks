@@ -170,6 +170,9 @@ dependencies {
     ksp(libs.hilt.compiler)
     implementation(libs.profileinstaller)
     implementation(libs.metrics.performance)
+    implementation(libs.lifecycle.process)
+    implementation(libs.zxing.core)
+    implementation(libs.code.scanner)
 
     debugImplementation(libs.compose.ui.tooling)
 

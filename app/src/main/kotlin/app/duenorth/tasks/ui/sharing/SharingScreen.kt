@@ -43,6 +43,8 @@ fun SharingScreen(
     onShade: (String) -> Unit,
     /** Opens share by tap for this list; null when this phone can't (spec 011 FR-800, FR-811). */
     onShareByTap: ((String) -> Unit)? = null,
+    /** Opens share by code (spec 013); null when this phone isn't "this phone only". */
+    onShareByCode: ((String) -> Unit)? = null,
     viewModel: SharingViewModel = hiltViewModel(),
     tapModel: TapSharingViewModel = hiltViewModel()
 ) {
@@ -55,13 +57,18 @@ fun SharingScreen(
         state,
         onShade = { onShade(viewModel.listId) },
         onHandOff = { state.handOff?.let { openToDo(context, it) } },
-        tapStatus = if (local && (tap.shared || onShareByTap != null)) tapStatus(tap, onShareByTap != null) else null,
+        tapStatus = if (local && (tap.shared || onShareByTap != null || onShareByCode != null)) {
+            tapStatus(tap, onShareByTap != null || onShareByCode != null)
+        } else {
+            null
+        },
         tapSection = if (local) {
             {
                 TapSharingSection(
                     tap,
                     available = onShareByTap != null,
                     onAdd = { onShareByTap?.invoke(viewModel.listId) },
+                    onAddByCode = onShareByCode?.let { open -> { open(viewModel.listId) } },
                     onRemove = tapModel::remove,
                     onLeave = tapModel::leave,
                     onSyncCompleted = tapModel::setSyncCompleted
