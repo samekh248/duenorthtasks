@@ -64,6 +64,9 @@ interface ShareDao {
     @Upsert
     fun savePeer(peer: SharePeerEntity)
 
+    @Query("DELETE FROM share_peer WHERE id = :id")
+    fun deletePeer(id: String)
+
     @Query("DELETE FROM shared_list")
     fun clearSharedLists()
 

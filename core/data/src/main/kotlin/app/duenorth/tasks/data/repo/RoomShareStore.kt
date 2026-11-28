@@ -127,6 +127,8 @@ class RoomShareStore(
         )
     }
 
+    override fun deletePeer(id: String) = dao.deletePeer(id)
+
     override fun read(listId: String): ListState? {
         val list = dao.list(listId)?.takeUnless { it.deletedLocally } ?: return null
         val tasks = dao.tasks(listId).map { t ->

@@ -57,7 +57,9 @@ class ReaderSession(
     private val host: ReaderHost,
     private val now: () -> Long = System::currentTimeMillis,
     private val pollMs: Long = 150,
-    private val waitMs: Long = 60_000
+    private val waitMs: Long = 60_000,
+    /** NFC, QR or Wi-Fi (spec 013): what the handshake binds and who may answer. */
+    private val mode: LinkMode = LinkMode.TAP
 ) {
     private val engine = ShareEngine(store, me, now)
 
@@ -74,7 +76,8 @@ class ReaderSession(
     }
 
     private suspend fun session(link: ReaderLink, kind: IntentKind, listId: String?): TapResult {
-        val noise = NoiseXX(true, me)
+        require(kind == IntentKind.SYNC || mode.allowsShare) { "lists are shared by tap or code, not over Wi-Fi" }
+        val noise = NoiseXX(true, me, mode.prologue)
         val nonce = Crypto.randomBytes(32)
         val m2 = link.exchange(
             noise.writeMessage(Wire.encode(Hello1(b64(commitment(me.dhPublic, me.signPublic, nonce)))))
@@ -85,6 +88,9 @@ class ReaderSession(
         if (!Identity.verifyBinding(peerSign, remoteDh, unb64(h2.bind))) throw SecurityException("identity not bound")
         val peerId = peerSign.hex()
         val known = store.peer(peerId)?.takeIf { it.dhPublic == remoteDh.hex() }
+        // Wi-Fi (FR-1305): a phone that wasn't paired hears nothing more, not even this phone's name.
+        if (mode.knownPeersOnly && known == null) return TapResult.Refused("", Refusal.NOT_LINKED)
+        val peerName = h2.name.take(MAX_NAME).ifBlank { known?.name.orEmpty() }
 
         val preview = listId?.let { id ->
             val rows = store.read(id) ?: throw IllegalArgumentException("no list $id")
@@ -101,22 +107,22 @@ class ReaderSession(
         suspend fun ask(msg: TapMsg): TapMsg = Wire.decode(recv.decrypt(link.exchange(send.encrypt(Wire.encode(msg)))))
 
         val ready = Wire.decode(recv.decrypt(reply)) as? Ready ?: throw SecurityException("expected ready")
-        ready.refuse?.let { return TapResult.Refused(h2.name, it) }
+        ready.refuse?.let { return TapResult.Refused(peerName, it) }
         val mutual = known != null && ready.knowsYou
 
         return when (kind) {
             IntentKind.SHARE -> share(
                 listId!!,
                 peerId,
-                h2.name,
+                peerName,
                 remoteDh,
                 mutual,
                 SafetyTiles.of(noise.handshakeHash),
                 ::ask
             )
             IntentKind.SYNC -> {
-                if (!mutual) return TapResult.Refused(h2.name, Refusal.NOT_LINKED)
-                sync(peerId, h2.name, ::ask)
+                if (!mutual) return TapResult.Refused(peerName, Refusal.NOT_LINKED)
+                sync(peerId, peerName, ::ask)
             }
         }
     }
@@ -239,10 +245,12 @@ class CardSession(
     private val me: Identity,
     private val myName: () -> String,
     private val host: CardHost,
-    private val now: () -> Long = System::currentTimeMillis
+    private val now: () -> Long = System::currentTimeMillis,
+    /** NFC, QR or Wi-Fi (spec 013): what the handshake binds and who may talk. */
+    private val mode: LinkMode = LinkMode.TAP
 ) {
     private val engine = ShareEngine(store, me, now)
-    private val noise = NoiseXX(false, me)
+    private val noise = NoiseXX(false, me, mode.prologue)
     private var commit: ByteArray? = null
     private var send: CipherState? = null
     private var recv: CipherState? = null
@@ -254,12 +262,20 @@ class CardSession(
     private var pendingReply: Map<String, Bundle> = emptyMap()
     private var done = false
 
+    /** True once the session has given its last answer; a stream link then closes. */
+    val isFinished: Boolean get() = done
+
     /** Throws [SecurityException] when the reader's messages don't check out. */
     fun handle(input: ByteArray): ByteArray {
         check(!done) { "session over" }
-        if (!noise.isComplete) return handshake(input)
-        val msg = Wire.decode(recv!!.decrypt(input))
-        return send!!.encrypt(Wire.encode(reply(msg)))
+        return try {
+            if (!noise.isComplete) return handshake(input)
+            val msg = Wire.decode(recv!!.decrypt(input))
+            send!!.encrypt(Wire.encode(reply(msg)))
+        } catch (e: SecurityException) {
+            done = true
+            throw e
+        }
     }
 
     private fun handshake(input: ByteArray): ByteArray {
@@ -267,7 +283,14 @@ class CardSession(
             val h1 = Wire.decode(noise.readMessage(input)) as? Hello1 ?: throw SecurityException("expected hello")
             commit = unb64(h1.commit)
             return noise.writeMessage(
-                Wire.encode(Hello2(b64(me.signPublic), b64(me.binding()), myName(), store.isLocalOnly()))
+                Wire.encode(
+                    Hello2(
+                        b64(me.signPublic),
+                        b64(me.binding()),
+                        if (mode.revealName) myName() else "",
+                        store.isLocalOnly()
+                    )
+                )
             )
         }
         val h3 = Wire.decode(noise.readMessage(input)) as? Hello3 ?: throw SecurityException("expected hello")
@@ -282,6 +305,12 @@ class CardSession(
         ) {
             throw SecurityException("commitment broken")
         }
+        // QR (FR-1302): only the phone whose keys were in the scanned code.
+        if (mode.pinnedSign != null &&
+            (sign.hex() != mode.pinnedSign || remoteDh.hex() != mode.pinnedDh)
+        ) {
+            throw SecurityException("not the phone in the code")
+        }
         peerId = sign.hex()
         peerName = h3.name.take(MAX_NAME)
         peerDh = remoteDh.hex()
@@ -291,6 +320,8 @@ class CardSession(
         val known = store.peer(peerId)?.takeIf { it.dhPublic == peerDh } != null
         val mutual = known && h3.knowsYou
         val ready = when {
+            mode.knownPeersOnly && !known -> Ready(false, Refusal.NOT_LINKED)
+            !mode.allowsShare && h3.intent.kind == IntentKind.SHARE -> Ready(known, Refusal.NOT_LINKED)
             !store.isLocalOnly() -> Ready(known, Refusal.NOT_LOCAL_ONLY)
             h3.intent.kind == IntentKind.SYNC && !mutual -> Ready(known, Refusal.NOT_LINKED)
             h3.intent.kind == IntentKind.SHARE && h3.intent.preview == null -> throw SecurityException("no preview")

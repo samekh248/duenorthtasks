@@ -78,6 +78,21 @@ class ShareEngine(
         store.saveSharedList(shared.copy(left = true))
     }
 
+    /**
+     * Unpairs [peerId] (spec 013 FR-1306): forgets its keys, so neither tap, code nor Wi-Fi opens a
+     * link with it again until the two pair afresh, and takes it out of every list this phone
+     * started. Returns how many lists it was taken out of.
+     */
+    fun unpair(peerId: String): Int = store.transaction {
+        val started = active().map { it.listId }.filter { id ->
+            val r = roster(id)
+            r.owner == me.id && peerId != me.id && peerId in r.members
+        }
+        started.forEach { remove(it, peerId) }
+        store.deletePeer(peerId)
+        started.size
+    }
+
     /** Lists this phone is still in. */
     fun active(): List<SharedList> = store.sharedLists().filter { !it.left }
 
