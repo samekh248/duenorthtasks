@@ -58,7 +58,15 @@ enum class IntentKind { SHARE, SYNC }
 
 /** What the other phone sees before deciding: no tasks, only these facts (spec US1). */
 @Serializable
-data class InvitePreview(val listId: String, val title: String, val tasks: Int, val members: List<String>)
+data class InvitePreview(
+    val listId: String,
+    val title: String,
+    val tasks: Int,
+    val members: List<String>,
+    /** The group's name when the list is in one (spec 013); [lists] then names all its lists. */
+    val group: String? = null,
+    val lists: List<String> = emptyList()
+)
 
 @Serializable
 data class Intent(val kind: IntentKind, val preview: InvitePreview? = null)
@@ -108,7 +116,15 @@ data class Status(val answer: Answer? = null, val name: String? = null) : TapMsg
 /** The list itself, sent only after both people confirmed. */
 @Serializable
 @SerialName("give")
-data class Give(val mode: Answer, val listId: String, val bundle: Bundle? = null, val copy: ListState? = null) : TapMsg
+data class Give(
+    val mode: Answer,
+    val listId: String,
+    val bundle: Bundle? = null,
+    val copy: ListState? = null,
+    /** The group's other lists (spec 013), by id: bundles to keep in sync, or copies. */
+    val more: Map<String, Bundle> = emptyMap(),
+    val moreCopies: List<ListState> = emptyList()
+) : TapMsg
 
 @Serializable
 @SerialName("done")

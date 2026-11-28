@@ -94,8 +94,23 @@ class ReaderSession(
 
         val preview = listId?.let { id ->
             val rows = store.read(id) ?: throw IllegalArgumentException("no list $id")
-            val names = engine.roster(id).let { r -> r.members.mapNotNull { r.name(it) } }.ifEmpty { listOf(myName) }
-            InvitePreview(id, rows.title, rows.tasks.size, names)
+            val group = engine.group(id)
+            if (group == null) {
+                val names = engine.roster(id).let { r -> r.members.mapNotNull { r.name(it) } }.ifEmpty { listOf(myName) }
+                InvitePreview(id, rows.title, rows.tasks.size, names)
+            } else {
+                // A group goes whole (spec 013): every list in it, and everyone in any of them.
+                val ids = engine.listsInGroupOf(id)
+                val members = engine.groups().firstOrNull { it.tag.id == group.id }?.members?.values?.toList()
+                InvitePreview(
+                    id,
+                    group.name,
+                    ids.sumOf { store.read(it)?.tasks?.size ?: 0 },
+                    members.orEmpty().ifEmpty { listOf(myName) },
+                    group = group.name,
+                    lists = ids.mapNotNull { store.read(it)?.title }
+                )
+            }
         }
         val m3 = noise.writeMessage(
             Wire.encode(
@@ -154,26 +169,35 @@ class ReaderSession(
         }
 
         val give: Give
-        var entry: RosterEntry? = null
+        val entries = mutableListOf<RosterEntry>()
+        val ids = engine.listsInGroupOf(listId)
         if (theirs == Answer.SYNC) {
-            val bundle = store.transaction {
-                engine.start(listId, myName)
-                engine.capture(listId)
-                val roster = engine.roster(listId)
-                check(peerId in roster.members || roster.members.size < Roster.MAX_MEMBERS) { "the list is full" }
-                entry =
-                    RosterEntry(listId, peerId, peerName, RosterKind.ADD, me.id, engine.nextClock(listId)).signedBy(me)
-                val all = engine.everything(listId)
-                all.copy(roster = all.roster + entry!!)
+            val bundles = store.transaction {
+                ids.associateWith { id ->
+                    engine.start(id, myName)
+                    engine.capture(id)
+                    val roster = engine.roster(id)
+                    check(peerId in roster.members || roster.members.size < Roster.MAX_MEMBERS) { "the list is full" }
+                    val entry =
+                        RosterEntry(id, peerId, peerName, RosterKind.ADD, me.id, engine.nextClock(id)).signedBy(me)
+                    entries += entry
+                    val all = engine.everything(id)
+                    all.copy(roster = all.roster + entry)
+                }
             }
-            give = Give(Answer.SYNC, listId, bundle = bundle)
+            give = Give(Answer.SYNC, listId, bundle = bundles[listId], more = bundles - listId)
         } else {
-            give = Give(Answer.COPY, listId, copy = store.read(listId))
+            give = Give(
+                Answer.COPY,
+                listId,
+                copy = store.read(listId),
+                moreCopies = ids.filter { it != listId }.mapNotNull(store::read)
+            )
         }
         val done = ask(give) as? Done ?: throw SecurityException("expected done")
         if (!done.ok) return TapResult.Failed("the other phone couldn't add the list")
         store.transaction {
-            entry?.let(store::addRoster)
+            entries.forEach(store::addRoster)
             val old = store.peer(peerId)
             store.savePeer(
                 Peer(peerId, remoteDh.hex(), name, verifiedAt = old?.verifiedAt ?: now(), lastTapAt = now())
@@ -188,8 +212,9 @@ class ReaderSession(
         }
         val summaries = store.transaction { lists.associateWith { engine.summary(it) } }
         val resp = ask(SyncRequest(summaries)) as? SyncResponse ?: throw SecurityException("expected sync reply")
+        // A list the other phone didn't mention is new to it (put in a shared group since): all of it.
         val push = store.transaction {
-            resp.summaries.filterKeys { it in lists }.mapValues { (id, theirs) -> engine.missing(id, theirs) }
+            lists.associateWith { id -> resp.summaries[id]?.let { engine.missing(id, it) } ?: engine.everything(id) }
         }
         ask(SyncPush(push.filterValues { !it.isEmpty })) as? SyncDone ?: throw SecurityException("expected sync done")
         val results = store.transaction {
@@ -204,8 +229,9 @@ class ReaderSession(
                 }
                 r.copy(sent = push[id]?.records?.size ?: 0)
             }
+            val adopted = resp.bundles.filterKeys { it !in lists }.mapNotNull { (id, b) -> engine.adopt(id, b, peerId) }
             store.peer(peerId)?.let { store.savePeer(it.copy(name = peerName, lastTapAt = now())) }
-            out
+            out + adopted
         }
         return TapResult.Synced(peerName, results)
     }
@@ -360,15 +386,23 @@ class CardSession(
         val (listId, title) = store.transaction {
             val added = if (msg.mode == Answer.SYNC) {
                 val bundle = msg.bundle ?: throw SecurityException("no list")
-                val roster = Roster(store.roster(msg.listId) + bundle.roster)
-                if (me.id !in roster.members) throw SecurityException("not added")
-                // The list's rows first: the share row points at them.
-                val title = engine.receive(msg.listId, bundle).title
-                store.saveSharedList(SharedList(msg.listId, owner = roster.owner ?: peerId, linkedAt = now()))
-                msg.listId to title
+                var title = ""
+                for ((id, b) in mapOf(msg.listId to bundle) + msg.more) {
+                    val roster = Roster(store.roster(id) + b.roster)
+                    if (me.id !in roster.members) throw SecurityException("not added")
+                    // The list's rows first: the share row points at them.
+                    val t = engine.receive(id, b).title
+                    if (id == msg.listId) title = t
+                    if (store.sharedList(id)?.takeIf { !it.left } == null) {
+                        store.saveSharedList(SharedList(id, owner = roster.owner ?: peerId, linkedAt = now()))
+                    }
+                }
+                msg.listId to (p.group ?: title)
             } else {
                 val copy = msg.copy ?: throw SecurityException("no list")
-                store.createCopy(copy) to copy.title
+                val first = store.createCopy(copy)
+                msg.moreCopies.forEach { store.createCopy(it) }
+                first to (p.group ?: copy.title)
             }
             val old = store.peer(peerId)
             store.savePeer(Peer(peerId, peerDh, peerName, verifiedAt = old?.verifiedAt ?: now(), lastTapAt = now()))
@@ -396,6 +430,13 @@ class CardSession(
                     bundles[id] = Bundle(roster = engine.missing(id, theirs).roster)
                 }
             }
+            // Lists they don't have yet: put in a group both phones are in since (spec 013).
+            for (id in engine.listsWith(peerId)) {
+                if (id in msg.summaries) continue
+                engine.capture(id)
+                summaries[id] = engine.summary(id)
+                bundles[id] = engine.everything(id)
+            }
         }
         pendingLists = summaries.keys.toList()
         pendingReply = bundles
@@ -417,8 +458,12 @@ class CardSession(
                 }
                 r.copy(sent = pendingReply[id]?.records?.size ?: 0)
             }
+            val adopted = msg.bundles.filterKeys { it !in pendingLists }.mapNotNull { (id, b) ->
+                count += b.records.size
+                engine.adopt(id, b, peerId)
+            }
             store.peer(peerId)?.let { store.savePeer(it.copy(name = peerName, lastTapAt = now())) }
-            out
+            out + adopted
         }
         done = true
         host.finished(CardOutcome.Synced(peerName, results))

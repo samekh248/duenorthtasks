@@ -33,9 +33,11 @@ class LanTest {
     private class Card(var reply: Answer? = Answer.SYNC) : CardHost {
         var tiles: List<TileFace>? = null
         var outcome: CardOutcome? = null
+        var invited: InvitePreview? = null
 
         override fun invite(fromName: String, preview: InvitePreview, tiles: List<TileFace>?) {
             this.tiles = tiles
+            invited = preview
         }
 
         override fun answer() = reply
@@ -194,6 +196,109 @@ class LanTest {
         // Alex still knows Dustin's phone, but Dustin's refuses; Dustin's no longer talks to Alex's.
         assertEquals(TapResult.Refused("Dustin", Refusal.NOT_LINKED), wifiSync(alex, dustin))
         assertEquals(TapResult.Refused("", Refusal.NOT_LINKED), wifiSync(dustin, alex))
+    }
+
+    // Groups (spec 013): one group, several lists.
+
+    private fun engine(p: Phone) = ShareEngine(p.store, p.id)
+
+    private fun Phone.list(id: String, title: String, vararg tasks: String) {
+        store.lists[id] = ListState(id, title, tasks.mapIndexed { i, t -> TaskState("$id-$i", t, updatedMs = 1) })
+    }
+
+    private fun family(): GroupTag {
+        dustin.list("M", "chores", "Bins out")
+        val tag = engine(dustin).newGroup("family")
+        engine(dustin).addToGroup("L", tag, dustin.name)
+        engine(dustin).addToGroup("M", tag, dustin.name)
+        return tag
+    }
+
+    @Test
+    fun `sharing a list in a group shares every list in it`() = runTest {
+        val tag = family()
+        val card = Card()
+        assertEquals(TapResult.Shared("Alex", Answer.SYNC), pairByCode(card = card))
+        assertEquals(setOf("L", "M"), alex.store.shared.keys)
+        assertEquals("Bins out", alex.store.lists["M"]!!.tasks.single().title)
+        val group = engine(alex).groups().single()
+        assertEquals(tag, group.tag)
+        assertEquals(setOf("L", "M"), group.lists.toSet())
+        assertEquals(setOf(dustin.id.id, alex.id.id), group.members.keys)
+    }
+
+    @Test
+    fun `the invite names the group and its lists`() = runTest {
+        family()
+        val card = Card(Answer.NO)
+        pairByCode(card = card)
+        val preview = card.invited!!
+        assertEquals("family", preview.group)
+        assertEquals(listOf("groceries", "chores"), preview.lists)
+        assertEquals(2, preview.tasks)
+    }
+
+    @Test
+    fun `a list put in the group later reaches the others at the next wifi sync, both ways`() = runTest {
+        val tag = family()
+        pairByCode()
+        dustin.list("N", "trips", "Book cabin")
+        engine(dustin).addToGroup("N", tag, dustin.name)
+        alex.list("P", "gifts", "Socks")
+        engine(alex).addToGroup("P", tag, alex.name)
+
+        val result = wifiSync(dustin, alex) as TapResult.Synced
+        assertTrue(result.lists.any { it.listId == "P" })
+        assertEquals("Book cabin", alex.store.lists["N"]!!.tasks.single().title)
+        assertEquals("Socks", dustin.store.lists["P"]!!.tasks.single().title)
+        assertEquals(setOf("L", "M", "N", "P"), engine(dustin).groups().single().lists.toSet())
+        assertEquals(setOf("L", "M", "N", "P"), engine(alex).groups().single().lists.toSet())
+    }
+
+    @Test
+    fun `the group's starter can take someone out of a list another member started`() = runTest {
+        val tag = family()
+        pairByCode()
+        val sam = Phone("Sam")
+        // Dustin adds Sam to the group by code too.
+        val samCode = PairingCode.create(dustin.id, "127.0.0.1", 9)
+        over(CardSession(sam.store, sam.id, { sam.name }, Card(), mode = LinkMode.qrScanner(samCode))) {
+            ReaderSession(dustin.store, dustin.id, dustin.name, Reader(), pollMs = 0, mode = LinkMode.qrSharer(samCode.secret))
+                .share(it, "L")
+        }
+        wifiSync(dustin, alex) // Alex learns Sam is in the group
+        alex.list("P", "gifts", "Socks")
+        engine(alex).addToGroup("P", tag, alex.name)
+        assertTrue(sam.id.id in engine(alex).roster("P").members)
+        wifiSync(dustin, alex) // Dustin gets P
+
+        assertEquals(3, engine(dustin).removeFromGroup(tag.id, sam.id.id))
+        assertFalse(sam.id.id in engine(dustin).roster("P").members)
+        wifiSync(dustin, alex)
+        assertFalse(sam.id.id in engine(alex).roster("P").members, "Alex's phone accepts the group starter's removal")
+    }
+
+    @Test
+    fun `only a list's starter can move it between groups`() = runTest {
+        family()
+        pairByCode()
+        // Alex, a member but not L's starter, tags L with a group of his own.
+        val rogue = GroupTag("beef", "mine", alex.id.id)
+        val forged = FieldRecord("L", Fields.LIST, Fields.GROUP, rogue.encode(), Hlc(System.currentTimeMillis() + 60_000), alex.id.id)
+            .signedBy(alex.id)
+        alex.store.putRecord(forged)
+        wifiSync(alex, dustin)
+        assertEquals("family", engine(dustin).group("L")!!.name)
+        assertThrows<IllegalStateException> { engine(alex).addToGroup("L", rogue, alex.name) }
+    }
+
+    @Test
+    fun `a pushed list is taken only when this phone is in its roster`() {
+        val eve = Phone("Eve").apply { list("X", "spam", "Buy now") }
+        engine(eve).start("X", eve.name)
+        val bundle = engine(eve).everything("X")
+        assertNull(engine(alex).adopt("X", bundle, eve.id.id))
+        assertTrue(alex.store.lists.isEmpty())
     }
 
     @Test
