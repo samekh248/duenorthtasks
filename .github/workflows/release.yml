@@ -5,6 +5,7 @@ name: Release
 #   RELEASE_KEYSTORE_BASE64, RELEASE_STOREPASSWORD, RELEASE_KEYALIAS, RELEASE_KEYPASSWORD  (upload key)
 #   GOOGLE_WEBCLIENTID, MSAL_CLIENTID, MSAL_RELEASESIGNATUREHASH                           (sign-in)
 #   PLAY_SERVICE_ACCOUNT_JSON  (optional; without it the bundle is only attached to the run)
+#   TODOIST_CLIENTID, TODOIST_CLIENTSECRET  (optional; Todoist sign-in, spec 013)
 # See docs/release/README.md.
 
 on:
@@ -24,6 +25,9 @@ jobs:
     env:
       GOOGLE_WEBCLIENTID: ${{ secrets.GOOGLE_WEBCLIENTID }}
       MSAL_CLIENTID: ${{ secrets.MSAL_CLIENTID }}
+      # Optional: without them the build offers Todoist as "not set up in this build yet".
+      TODOIST_CLIENTID: ${{ secrets.TODOIST_CLIENTID }}
+      TODOIST_CLIENTSECRET: ${{ secrets.TODOIST_CLIENTSECRET }}
       MSAL_RELEASESIGNATUREHASH: ${{ secrets.MSAL_RELEASESIGNATUREHASH }}
       RELEASE_STOREPASSWORD: ${{ secrets.RELEASE_STOREPASSWORD }}
       RELEASE_KEYALIAS: ${{ secrets.RELEASE_KEYALIAS }}

@@ -73,7 +73,8 @@ stutters fails the brief as much as a Material look would.
 
 ### III. One Provider at a Time (NON-NEGOTIABLE)
 
-The app syncs with exactly one backend: Google Tasks OR Microsoft To Do, never both. The user
+The app syncs with exactly one backend: Google Tasks OR Todoist OR Microsoft To Do, never two at
+once. The user
 may instead keep tasks on **this phone only**, with no account and no sync (spec 010); it counts as
 the one choice, so it is never combined with a service either.
 
@@ -84,7 +85,7 @@ the one choice, so it is never combined with a service either.
   when the user leaves that choice ticked in the confirmation; they are added beside what the service already holds, and
   nothing there is merged or deleted.
 - All provider-specific code lives behind a single `TaskProvider` interface. The UI, database and
-  sync engine MUST NOT import Google or Microsoft SDK types.
+  sync engine MUST NOT import Google, Microsoft or Todoist types.
 
 Rationale: two-way sync with one remote is hard enough; two remotes means conflict resolution
 across systems with different data models, which is out of scope by design.
@@ -98,7 +99,7 @@ across systems with different data models, which is out of scope by design.
 
 ### V. Test the Seams
 
-- The `TaskProvider` contract has one shared test suite that both provider implementations and a
+- The `TaskProvider` contract has one shared test suite that every provider implementation and a
   fake MUST pass.
 - The sync engine is unit tested against the fake provider, including offline, conflict, and
   provider-switch scenarios.
@@ -107,10 +108,10 @@ across systems with different data models, which is out of scope by design.
 ### VI. Small and Simple
 
 - One Android app module plus a small number of library modules (`design`, `data`, `sync`,
-  `provider-google`, `provider-microsoft`). No module exists just for organization.
-- No task data is built that neither provider can store (for example, tags or attachments in
+  `provider-google`, `provider-microsoft`, `provider-todoist`). No module exists just for organization.
+- No task data is built that no provider can store (for example, tags or attachments in
   v1). Display preferences that live only on the phone, such as theme and per-list shades, are
-  allowed and MUST NOT be sent to either provider.
+  allowed and MUST NOT be sent to any provider.
 - YAGNI: no tablet layouts, widgets or wear support until the phone app ships.
 
 ## Technical Constraints
@@ -120,9 +121,12 @@ across systems with different data models, which is out of scope by design.
 - Persistence: Room. Background work: WorkManager. DI: Hilt. Networking: Retrofit + OkHttp +
   kotlinx.serialization.
 - Auth: Google via Credential Manager + AuthorizationClient (scope `tasks`); Microsoft via MSAL
-  for Android (scope `Tasks.ReadWrite`). Tokens are stored only in the platform-managed stores
-  these libraries provide.
-- Secrets (client IDs, `google-services.json`, keystores) MUST NOT be committed.
+  for Android (scope `Tasks.ReadWrite`); Todoist via OAuth 2 in a Custom Tab (scopes
+  `data:read_write,data:delete`). Tokens are stored only in the platform-managed stores these
+  libraries provide; Todoist has no such library, so its tokens are encrypted with an Android
+  Keystore key.
+- Secrets (client IDs, the Todoist client secret, `google-services.json`, keystores) MUST NOT be
+  committed.
 
 ## Development Workflow
 
@@ -140,7 +144,7 @@ PATCH for wording) and states the reason. Plans and reviews MUST check the Const
 gates in `plan.md` against the principles above; any violation is listed in that plan's
 Complexity Tracking table with a justification.
 
-**Version**: 2.3.0 | **Ratified**: 2026-10-04 | **Last Amended**: 2026-11-23
+**Version**: 2.4.0 | **Ratified**: 2026-10-04 | **Last Amended**: 2026-11-28
 
 2.0.0: Principle I now allows the three opt-in styles from Due North Budget (tile relief, mica,
 Windows 10 Mobile) beside the default Metro style, at the owner's request.
@@ -152,3 +156,7 @@ appears in the app (owner, 2026-11-14).
 owner's request (2026-11-22).
 
 2.3.0: Principle I adds the tonal style, ported from Due North Budget, at the owner's request (2026-11-23).
+
+2.4.0: Principle III adds Todoist as a third service the user may pick instead of Google Tasks or
+Microsoft To Do, still one at a time, since Microsoft To Do is going away (owner, 2026-11-28;
+spec 013). Principle VI and the technical constraints add its module and its sign-in.

@@ -8,6 +8,7 @@ name: Optimized APK
 # Repository secrets it reads (Settings > Secrets and variables > Actions):
 #   DEBUG_KEYSTORE_BASE64                                 (due-north-debug.keystore, base64 -w0)
 #   GOOGLE_WEBCLIENTID, MSAL_CLIENTID, MSAL_SIGNATUREHASH  (sign-in; the hash is the debug key's)
+#   TODOIST_CLIENTID, TODOIST_CLIENTSECRET  (optional; Todoist sign-in, spec 013)
 # See docs/release/README.md.
 
 on:
@@ -30,6 +31,9 @@ jobs:
     env:
       GOOGLE_WEBCLIENTID: ${{ secrets.GOOGLE_WEBCLIENTID }}
       MSAL_CLIENTID: ${{ secrets.MSAL_CLIENTID }}
+      # Optional: without them the build offers Todoist as "not set up in this build yet".
+      TODOIST_CLIENTID: ${{ secrets.TODOIST_CLIENTID }}
+      TODOIST_CLIENTSECRET: ${{ secrets.TODOIST_CLIENTSECRET }}
       MSAL_SIGNATUREHASH: ${{ secrets.MSAL_SIGNATUREHASH }}
     steps:
       - uses: actions/checkout@v4

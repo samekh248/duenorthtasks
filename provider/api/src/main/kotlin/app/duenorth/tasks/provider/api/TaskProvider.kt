@@ -3,7 +3,7 @@ package app.duenorth.tasks.provider.api
 /**
  * The only seam between the app and a remote task service (constitution Principle III).
  *
- * Implemented by the Google Tasks, Microsoft To Do and fake providers. Nothing outside the
+ * Implemented by the Google Tasks, Microsoft To Do, Todoist and fake providers. Nothing outside the
  * `provider:*` modules sees Google or Microsoft types; every failure surfaces as [ProviderError].
  * See specs/001-metro-todo-app/contracts/task-provider.md.
  */
@@ -81,6 +81,9 @@ data class BulkDelete(
 enum class ProviderKind {
     GOOGLE,
     MICROSOFT,
+
+    /** Todoist (spec 013), which replaces Microsoft To Do for people leaving it. */
+    TODOIST,
     FAKE,
 
     /**
@@ -97,9 +100,9 @@ enum class ProviderKind {
 val LOCAL_CAPABILITIES = ProviderCapabilities(importance = true, manualOrder = false, dueTime = false)
 
 data class ProviderCapabilities(
-    /** Microsoft To Do only. */
+    /** Microsoft To Do, and Todoist as its top priority. */
     val importance: Boolean,
-    /** Google Tasks only. */
+    /** Google Tasks and Todoist. */
     val manualOrder: Boolean,
     /** False for both in v1: the UI edits dates only. */
     val dueTime: Boolean,

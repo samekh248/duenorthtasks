@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -177,6 +178,79 @@ class ScreenScreenshotTest {
         snap("account", dark)
     }
 
+    // Todoist (spec 013): picking it, the page once connected, and the switch from Microsoft To Do.
+
+    @Test
+    fun accountTodoistSigningInLight() = accountTodoist(dark = false)
+
+    @Test
+    fun accountTodoistSigningInDark() = accountTodoist(dark = true)
+
+    private fun accountTodoist(dark: Boolean) {
+        show(dark) {
+            AccountScreen(
+                demoAvailable = false,
+                connecting = ProviderKind.TODOIST,
+                error = null,
+                isConfigured = { true },
+                onPick = {}
+            )
+        }
+        snap("account_todoist_signing_in", dark)
+    }
+
+    @Test
+    fun accountTodoistErrorLight() = accountTodoistError(dark = false)
+
+    @Test
+    fun accountTodoistErrorDark() = accountTodoistError(dark = true)
+
+    private fun accountTodoistError(dark: Boolean) {
+        show(dark) {
+            AccountScreen(
+                demoAvailable = false,
+                connecting = null,
+                error = "Couldn't sign in to Todoist. Try again.\nTodoist sign-in was closed",
+                isConfigured = { true },
+                onPick = {}
+            )
+        }
+        snap("account_todoist_error", dark)
+    }
+
+    @Test
+    fun syncAccountTodoistLight() = syncAccount(dark = false, provider = ProviderKind.TODOIST)
+
+    @Test
+    fun syncAccountTodoistDark() = syncAccount(dark = true, provider = ProviderKind.TODOIST)
+
+    @Test
+    fun switchToTodoistLight() = switchToTodoist(dark = false)
+
+    @Test
+    fun switchToTodoistDark() = switchToTodoist(dark = true)
+
+    private fun switchToTodoist(dark: Boolean) {
+        show(dark) {
+            SyncAccountContent(
+                state = SyncAccountUiState(
+                    loading = false,
+                    provider = ProviderKind.MICROSOFT,
+                    signedInAs = "you@outlook.com"
+                ),
+                demoAvailable = false,
+                isConfigured = { true },
+                onInterval = {},
+                onWifiOnly = {},
+                onSyncNow = {},
+                actions = SyncAccountActions(switchTo = { _, _ -> }, signOut = {})
+            )
+        }
+        compose.onNodeWithText("Todoist").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("switch to Todoist?"), TIMEOUT)
+        snap("switch_to_todoist", dark)
+    }
+
     @Test
     fun syncAccountLight() = syncAccount(dark = false)
 
@@ -227,6 +301,7 @@ class ScreenScreenshotTest {
             loading = false,
             provider = provider,
             signedInAs = if (local) "this phone" else "you@example.com",
+            storesOrder = provider == ProviderKind.TODOIST,
             pendingChanges = if (local) 0 else 3
         )
         show(dark) {
@@ -240,7 +315,12 @@ class ScreenScreenshotTest {
                 actions = SyncAccountActions(switchTo = { _, _ -> }, signOut = {})
             )
         }
-        snap(if (local) "sync_account_local" else "sync_account", dark)
+        val name = when (provider) {
+            ProviderKind.LOCAL -> "sync_account_local"
+            ProviderKind.TODOIST -> "sync_account_todoist"
+            else -> "sync_account"
+        }
+        snap(name, dark)
     }
 
     @Test

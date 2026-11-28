@@ -1,7 +1,7 @@
 # Due North Tasks
 
-A Windows Phone 8.1 **Metro**-style todo app for Android that syncs with **Google Tasks or
-Microsoft To Do**, one at a time.
+A Windows Phone 8.1 **Metro**-style todo app for Android that syncs with **Google Tasks,
+Todoist or Microsoft To Do**, one at a time.
 
 ![Metro mockups](docs/design/metro-mockups.svg)
 
@@ -13,12 +13,13 @@ options is on the [design canvas](https://claude.ai/artifact/UchFxrZaZuaB9Aq82iu
 flowchart LR
     You((You)) --> App["Due North Tasks<br/>Metro UI · works offline"]
     App <-->|sync| G[(Google Tasks)]
+    App <-.->|or| T[(Todoist)]
     App <-.->|or| M[(Microsoft To Do)]
 ```
 
 ## Status
 
-Built, at version 0.1.2: Google Tasks and Microsoft To Do sync, shared
+Built, at version 0.1.2: Google Tasks, Todoist and Microsoft To Do sync, shared
 lists, reordering, templates, stats, pinned lists and the about page. Each feature was specified
 with [GitHub Spec Kit](https://github.com/github/spec-kit) before it was built:
 
@@ -31,6 +32,7 @@ with [GitHub Spec Kit](https://github.com/github/spec-kit) before it was built:
 | [spec 003](specs/003-reordering/) | Reordering tasks, steps and lists |
 | [spec 004](specs/004-templates/) | Task and list templates |
 | [spec 005](specs/005-stats/) | The stats section |
+| [spec 013](specs/013-todoist-provider/) | Todoist as a third service |
 | [release notes](docs/release/README.md) | Signing, Play Console and the Google verification steps |
 
 ## Building it

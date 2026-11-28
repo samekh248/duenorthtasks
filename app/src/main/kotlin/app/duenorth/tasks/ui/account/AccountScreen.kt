@@ -21,8 +21,8 @@ import app.duenorth.tasks.provider.api.ProviderKind
 import app.duenorth.tasks.ui.common.PageHeader
 
 /**
- * "sync account" before anything is connected (contracts/ui-screens.md): pick Google Tasks or
- * Microsoft To Do and sign in, or keep tasks on this phone only (spec 010). A service whose client
+ * "sync account" before anything is connected (contracts/ui-screens.md): pick Google Tasks,
+ * Todoist or Microsoft To Do and sign in, or keep tasks on this phone only (spec 010). A service whose client
  * ID this build lacks is shown but disabled.
  * Debug builds also offer the demo account.
  */
@@ -58,6 +58,7 @@ fun AccountScreen(
                             kind == ProviderKind.FAKE -> "sample tasks kept on this phone (debug builds only)"
                             kind == ProviderKind.LOCAL -> LOCAL_CAPTION
                             kind == ProviderKind.GOOGLE -> "sign in with your Google account"
+                            kind == ProviderKind.TODOIST -> "sign in with your Todoist account"
                             else -> "sign in with your Microsoft account"
                         }
                     },

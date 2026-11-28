@@ -42,6 +42,8 @@ class AccountSession @Inject constructor(
     fun isConfigured(kind: ProviderKind): Boolean = when (kind) {
         ProviderKind.GOOGLE -> BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()
         ProviderKind.MICROSOFT -> BuildConfig.MSAL_CLIENT_ID.isNotBlank()
+        ProviderKind.TODOIST ->
+            BuildConfig.TODOIST_CLIENT_ID.isNotBlank() && BuildConfig.TODOIST_CLIENT_SECRET.isNotBlank()
         ProviderKind.FAKE -> demoAvailable
         ProviderKind.LOCAL -> true
     }

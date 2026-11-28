@@ -281,7 +281,7 @@ private fun SyncLinks(onOpenAccount: () -> Unit, onOpenLog: () -> Unit) {
     ) {
         LinkRow(
             "sync account",
-            "choose Google Tasks, Microsoft To Do or this phone only, sign in or out, and how often to sync",
+            "choose Google Tasks, Todoist, Microsoft To Do or this phone only, sign in or out, and how often to sync",
             onOpenAccount
         )
         LinkRow(
@@ -308,8 +308,8 @@ private fun LinkRow(title: String, caption: String, onOpen: () -> Unit, modifier
 
 /** Shown at the foot of about; the store listing carries the same words. */
 internal const val TRADEMARK_NOTICE =
-    "Not affiliated with Microsoft or Google. Windows Phone and Microsoft To Do are trademarks of Microsoft; " +
-        "Google Tasks is a trademark of Google."
+    "Not affiliated with Microsoft, Google or Doist. Windows Phone and Microsoft To Do are trademarks of " +
+        "Microsoft; Google Tasks is a trademark of Google; Todoist is a trademark of Doist."
 
 /** Where the app's code lives, shown under "developer". */
 internal const val REPO_URL = "https://github.com/samekh248/duenorthtasks"
@@ -354,7 +354,7 @@ internal fun AboutPage(bisonPreviewMs: Float? = null, onOpenLicenses: () -> Unit
                 color = MetroTheme.colors.secondary
             )
             MetroText(
-                "A Metro-style to-do list, inspired by Windows Phone, that syncs with Google Tasks or Microsoft To Do.",
+                "A Metro-style to-do list, inspired by Windows Phone, that syncs with Google Tasks, Todoist or Microsoft To Do.",
                 MetroTheme.typography.body,
                 color = MetroTheme.colors.secondary
             )

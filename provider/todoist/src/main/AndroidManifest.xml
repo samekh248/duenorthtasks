@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Custom Tabs: lets Android 11+ find a browser that can show Todoist's sign-in page. -->
+    <queries>
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
+    </queries>
+
+    <application>
+        <!--
+            Receives the browser redirect after Todoist sign-in. The scheme and host come from the
+            app module's todoistRedirectScheme and todoistRedirectHost manifest placeholders, which
+            are read from todoist.redirectUri in local.properties (see quickstart.md).
+        -->
+        <activity
+            android:name=".auth.TodoistRedirectActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:host="${todoistRedirectHost}"
+                    android:scheme="${todoistRedirectScheme}" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
