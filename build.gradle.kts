@@ -26,7 +26,7 @@ subprojects {
  * Constitution Principle III: only :app (for DI wiring) may depend on the concrete providers.
  * Everything else talks to :provider:api.
  */
-val concreteProviders = setOf(":provider:google", ":provider:microsoft")
+val concreteProviders = setOf(":provider:google", ":provider:microsoft", ":provider:todoist")
 val allowedToDependOnProviders = setOf(":app")
 
 val checkModuleBoundaries by tasks.registering {

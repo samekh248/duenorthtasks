@@ -8,6 +8,7 @@ import app.duenorth.tasks.ui.common.serviceName
 /** The services this build can offer, in the order the radio group shows them. */
 internal fun offeredServices(demoAvailable: Boolean): List<ProviderKind> = listOfNotNull(
     ProviderKind.GOOGLE,
+    ProviderKind.TODOIST,
     ProviderKind.MICROSOFT,
     ProviderKind.LOCAL,
     ProviderKind.FAKE.takeIf { demoAvailable }

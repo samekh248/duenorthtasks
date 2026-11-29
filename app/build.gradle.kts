@@ -40,6 +40,14 @@ android {
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${secret("google.webClientId")}\"")
         buildConfigField("String", "MSAL_CLIENT_ID", "\"${secret("msal.clientId")}\"")
         buildConfigField("String", "MSAL_SIGNATURE_HASH", "\"${secret("msal.signatureHash")}\"")
+        // Todoist only signs in registered apps with their client secret (spec 013).
+        buildConfigField("String", "TODOIST_CLIENT_ID", "\"${secret("todoist.clientId")}\"")
+        buildConfigField("String", "TODOIST_CLIENT_SECRET", "\"${secret("todoist.clientSecret")}\"")
+        val todoistRedirect = secret("todoist.redirectUri").ifEmpty { "duenorth-todoist://auth" }
+        buildConfigField("String", "TODOIST_REDIRECT_URI", "\"$todoistRedirect\"")
+        // The redirect activity declared by :provider:todoist listens on this scheme and host.
+        manifestPlaceholders["todoistRedirectScheme"] = todoistRedirect.substringBefore("://")
+        manifestPlaceholders["todoistRedirectHost"] = todoistRedirect.substringAfter("://").substringBefore('/')
         // Path of the MSAL sign-in redirect activity declared by :provider:microsoft.
         manifestPlaceholders["msalSignatureHash"] = secret("msal.signatureHash")
 
@@ -152,6 +160,7 @@ dependencies {
     // Only :app may see the concrete providers, and only to bind them in DI (constitution Principle III).
     implementation(project(":provider:google"))
     implementation(project(":provider:microsoft"))
+    implementation(project(":provider:todoist"))
     debugImplementation(project(":provider:fake"))
 
     implementation(platform(libs.compose.bom))

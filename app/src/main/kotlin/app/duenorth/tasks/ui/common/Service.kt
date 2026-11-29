@@ -9,6 +9,7 @@ import app.duenorth.tasks.provider.api.ProviderKind
 fun serviceName(kind: ProviderKind?): String = when (kind) {
     ProviderKind.GOOGLE -> "Google Tasks"
     ProviderKind.MICROSOFT -> "Microsoft To Do"
+    ProviderKind.TODOIST -> "Todoist"
     ProviderKind.FAKE -> "the demo account"
     ProviderKind.LOCAL, null -> ""
 }

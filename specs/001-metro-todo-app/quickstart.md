@@ -10,10 +10,31 @@
 google.webClientId=...apps.googleusercontent.com
 msal.clientId=00000000-0000-0000-0000-000000000000
 msal.signatureHash=...
+todoist.clientId=...
+todoist.clientSecret=...
+# optional; this is the default
+todoist.redirectUri=duenorth-todoist://auth
 ```
 
-CI reads the same values from the environment variables `GOOGLE_WEBCLIENTID`, `MSAL_CLIENTID`
-and `MSAL_SIGNATUREHASH`. Builds without them still compile; sign-in just won't work.
+CI reads the same values from the environment variables `GOOGLE_WEBCLIENTID`, `MSAL_CLIENTID`,
+`MSAL_SIGNATUREHASH`, `TODOIST_CLIENTID`, `TODOIST_CLIENTSECRET` and `TODOIST_REDIRECTURI`. Builds
+without them still compile; sign-in just won't work.
+
+### Todoist: the two values (spec 013)
+
+```mermaid
+flowchart LR
+    T[Todoist App Management<br/>Create a new app] --> R[OAuth redirect URL<br/>duenorth-todoist://auth]
+    T --> C[Client ID + client secret]
+    C --> L[local.properties or CI secrets]
+    L --> A[app: BuildConfig +<br/>redirect activity]
+```
+
+1. Sign in at https://app.todoist.com/app/settings/integrations/app-management and choose
+   "Create a new app". Name it "Due North Tasks"; the service URL can be the repository.
+2. Set "OAuth redirect URL" to `duenorth-todoist://auth` and save.
+3. Copy the Client ID into `todoist.clientId` and the Client secret into `todoist.clientSecret`.
+   For CI, add them as the secrets `TODOIST_CLIENTID` and `TODOIST_CLIENTSECRET`.
 
 ### Microsoft To Do: the two values
 
@@ -63,4 +84,6 @@ flowchart LR
 | V6 | Sign in to Microsoft with a test account | Lists, steps and importance appear and sync both ways |
 | V7 | Settings > sync account > pick the other service | Warning dialog; after confirming, no old-provider data remains (check `adb shell run-as ... ls databases` row counts) |
 | V8 | Developer options > animator duration scale off | All transitions become instant |
+| V10 | Sign in to Todoist with a test account | Projects appear as lists (Inbox first); a task, a subtask, a P1 star and a due date added on either side show on the other within a sync; completing a recurring task moves it to its next date |
+| V11 | Switch from Microsoft To Do to Todoist and back | Each switch asks first, signs out of the old service, and the new one's lists appear; nothing is copied across |
 | V9 | `./gradlew :core:sync:test --tests '*Soak*'` | 200-operation soak passes with zero duplicates or losses (SC-004) |
