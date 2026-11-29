@@ -34,6 +34,9 @@ object Fields {
     const val STEPS = "steps"
     const val DELETED = "deleted"
 
+    /** On [LIST]: the [GroupTag] the list belongs to (spec 013), JSON. Counts only from the list's starter. */
+    const val GROUP = "group"
+
     val TASK = listOf(TITLE, NOTES, DUE, DONE, STAR, ORDER, STEPS)
 }
 
@@ -93,8 +96,32 @@ data class RosterEntry(
     internal fun signingBytes(): ByteArray = canonical("roster", list, member, name, kind.name, clock, by, null)
 }
 
-/** Who is in a list, worked out from every roster entry either phone has seen. */
-class Roster(entries: Collection<RosterEntry>) {
+/**
+ * A group (spec 013): people who share several lists. Each list in it carries this tag as a
+ * signed record by the list's starter; the group's members are everyone in its lists, and adding
+ * someone to the group adds them to every list in it. [owner] started the group and may remove
+ * people from any list in it, as each list's starter may.
+ */
+@Serializable
+data class GroupTag(val id: String, val name: String, val owner: String) {
+    fun encode(): String = Wire.json.encodeToString(serializer(), this)
+
+    companion object {
+        const val MAX_NAME = 40
+
+        fun decode(text: String?): GroupTag? =
+            text?.let { runCatching { Wire.json.decodeFromString(serializer(), it) }.getOrNull() }
+    }
+}
+
+/** A group as this phone sees it: its tag, its lists (ids) and its members (ids to names). */
+data class Group(val tag: GroupTag, val lists: List<String>, val members: Map<String, String>)
+
+/**
+ * Who is in a list, worked out from every roster entry either phone has seen. [groupOwner], when
+ * the list is in a group, may remove people as the list's starter may.
+ */
+class Roster(entries: Collection<RosterEntry>, groupOwner: String? = null) {
     private val valid: List<RosterEntry>
 
     /** The member who started the list: the first one to add themselves. */
@@ -116,7 +143,7 @@ class Roster(entries: Collection<RosterEntry>) {
         val ok = sorted.filter { e ->
             when (e.kind) {
                 RosterKind.ADD -> e.by in everIn
-                RosterKind.REMOVE -> e.by == owner && e.member != owner
+                RosterKind.REMOVE -> (e.by == owner || e.by == groupOwner) && e.member != owner
                 RosterKind.LEAVE -> e.by == e.member
             }
         }

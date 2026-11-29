@@ -96,7 +96,12 @@ fun ListScreen(
 }
 
 /** Share by tap's menu items (spec 011); a null one is hidden. */
-class TapLinks(val shareByTap: (() -> Unit)? = null, val tapSync: (() -> Unit)? = null)
+class TapLinks(
+    val shareByTap: (() -> Unit)? = null,
+    val tapSync: (() -> Unit)? = null,
+    /** "share by code" (spec 013): a QR code, then Wi-Fi. */
+    val shareByCode: (() -> Unit)? = null
+)
 
 /** Where "make template" leads: the new template's editor (spec 004 US3). */
 class TemplateLinks(val openListTemplate: (String) -> Unit = {}, val openTemplateTask: (String) -> Unit = {})
@@ -308,6 +313,7 @@ private fun ListPage(
                 AppBarMenuItem("clear completed") { clearing = true }.takeIf { state.completed.isNotEmpty() },
                 onTap.tapSync?.let { AppBarMenuItem("tap to sync", onClick = it) },
                 onTap.shareByTap?.let { AppBarMenuItem("share by tap", onClick = it) },
+                onTap.shareByCode?.let { AppBarMenuItem("share by code", onClick = it) },
                 AppBarMenuItem("settings", rule = true, onClick = onSettings),
                 AppBarMenuItem("delete list", destructive = true) { deleting = true }.takeIf { state.sharing.canManage }
             )

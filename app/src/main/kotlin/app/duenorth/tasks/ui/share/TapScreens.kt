@@ -151,13 +151,13 @@ private fun ReaderContent(state: ReaderState, sharing: Boolean, onAnswer: (Boole
 }
 
 @Composable
-private fun ResultContent(result: TapResult) {
+internal fun ResultContent(result: TapResult) {
     when (result) {
         is TapResult.Shared -> {
             Big(if (result.mode == Answer.SYNC) "${result.peerName} is in." else "${result.peerName} has a copy.")
             Note(
                 if (result.mode == Answer.SYNC) {
-                    "Changes either of you make swap the next time your phones touch. Only your phones can read them."
+                    "Changes either of you make swap when your phones tap or meet on Wi-Fi. Only your phones can read them."
                 } else {
                     "It’s their own list now; your changes won’t reach it."
                 }
@@ -183,7 +183,7 @@ private fun ResultContent(result: TapResult) {
             Note(
                 when (result.reason) {
                     Refusal.NOT_LOCAL_ONLY -> "Share by tap needs “this phone only” on both phones. Nothing was sent."
-                    Refusal.NOT_LINKED -> "Open a list and pick “share by tap” first."
+                    Refusal.NOT_LINKED -> "Open a list and pick “share by tap” or “share by code” first."
                 }
             )
         }
@@ -232,19 +232,28 @@ fun InviteScreen(onOpenList: (String) -> Unit, onClosed: () -> Unit, viewModel: 
     when (val s = state) {
         CardState.None -> Box(Modifier.fillMaxSize().background(MetroTheme.colors.background))
         is CardState.Invite -> TapPage("add list", "DUE NORTH") {
-            Big("Add “${s.preview.title}” from ${s.fromName}?")
-            Note(
-                "${s.preview.tasks} ${if (s.preview.tasks == 1) "task" else "tasks"}, shared with " +
-                    s.preview.members.joinToString(" and ") + ". It stays on your phones only."
-            )
+            val tasks = "${s.preview.tasks} ${if (s.preview.tasks == 1) "task" else "tasks"}"
+            if (s.preview.group != null) {
+                Big("Join ${s.preview.group} with ${s.fromName}?")
+                Note(
+                    "${s.preview.lists.size} lists: ${s.preview.lists.joinToString(", ")}. $tasks, shared with " +
+                        s.preview.members.joinToString(" and ") + ". Lists added to the group later reach you too. " +
+                        "It all stays on your phones."
+                )
+            } else {
+                Big("Add “${s.preview.title}” from ${s.fromName}?")
+                Note(
+                    "$tasks, shared with " + s.preview.members.joinToString(" and ") + ". It stays on your phones only."
+                )
+            }
             if (s.answered != null) {
-                Big("Keep holding…")
+                Big(if (s.byCode) "Waiting for ${s.fromName}…" else "Keep holding…")
                 MetroProgressDots(Modifier.padding(vertical = 8.dp))
                 return@TapPage
             }
             MetroRadio(mode == Answer.SYNC, {
                 mode = Answer.SYNC
-            }, "keep in sync", caption = "changes swap each time you tap")
+            }, "keep in sync", caption = if (s.byCode) "changes swap on the same Wi-Fi" else "changes swap at each tap")
             MetroRadio(mode == Answer.COPY, {
                 mode = Answer.COPY
             }, "just a copy", caption = "yours to change, no link back")
@@ -253,14 +262,14 @@ fun InviteScreen(onOpenList: (String) -> Unit, onClosed: () -> Unit, viewModel: 
                 MetroTextField(name, { name = it }, Modifier.fillMaxWidth(), placeholder = "your name")
             }
             if (s.tiles != null) {
-                Label("do these match ${s.fromName}’s screen?")
+                Label((if (s.byCode) "optional check: " else "") + "do these match ${s.fromName}’s screen?")
                 SafetyTiles(s.tiles)
             }
             if (s.sharerAnswer == true) Note("${s.fromName} has confirmed.")
             Spacer(Modifier.height(MetroDimens.Grid))
             Row(horizontalArrangement = Arrangement.spacedBy(MetroDimens.Gutter)) {
                 MetroButton(
-                    if (s.tiles != null) "they match, add" else "add",
+                    if (s.tiles != null && !s.byCode) "they match, add" else "add",
                     {
                         if (viewModel.savedName == null) viewModel.saveName(name)
                         viewModel.answer(mode)
@@ -294,9 +303,14 @@ fun InviteScreen(onOpenList: (String) -> Unit, onClosed: () -> Unit, viewModel: 
                 else -> MetroButton("done", onClosed)
             }
         }
-        CardState.Parted -> TapPage("add list", "DUE NORTH") {
-            Big("You pulled apart before the list arrived.")
-            Note("Nothing was added. Ask them to start again and keep the phones together.")
+        is CardState.Parted -> TapPage("add list", "DUE NORTH") {
+            if (s.byCode) {
+                Big("The Wi-Fi link broke before the list arrived.")
+                Note("Nothing was added. Ask them for a new code and scan it again.")
+            } else {
+                Big("You pulled apart before the list arrived.")
+                Note("Nothing was added. Ask them to start again and keep the phones together.")
+            }
             Spacer(Modifier.height(MetroDimens.Grid))
             MetroButton("done", onClosed)
         }
@@ -365,7 +379,7 @@ private fun TileShape(kind: Int, color: androidx.compose.ui.graphics.Color) {
 }
 
 @Composable
-private fun NameStep(name: String, onName: (String) -> Unit, onNext: () -> Unit) {
+internal fun NameStep(name: String, onName: (String) -> Unit, onNext: () -> Unit) {
     Big("First, your name.")
     Note("People you share with see it next to your changes. It stays on the phones you tap.")
     MetroTextField(name, onName, Modifier.fillMaxWidth().padding(vertical = 8.dp), placeholder = "your name")
@@ -399,7 +413,7 @@ private fun TapPicture() {
 }
 
 @Composable
-private fun TapPage(title: String, overline: String, content: @Composable () -> Unit) {
+internal fun TapPage(title: String, overline: String, content: @Composable () -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
@@ -418,13 +432,13 @@ private fun TapPage(title: String, overline: String, content: @Composable () -> 
 }
 
 @Composable
-private fun Big(text: String) = MetroText(text, MetroTheme.typography.subheader)
+internal fun Big(text: String) = MetroText(text, MetroTheme.typography.subheader)
 
 @Composable
-private fun Note(text: String) = MetroText(text, MetroTheme.typography.caption, color = MetroTheme.colors.secondary)
+internal fun Note(text: String) = MetroText(text, MetroTheme.typography.caption, color = MetroTheme.colors.secondary)
 
 @Composable
-private fun Body(text: String, modifier: Modifier = Modifier, color: Boolean = false) = MetroText(
+internal fun Body(text: String, modifier: Modifier = Modifier, color: Boolean = false) = MetroText(
     text,
     MetroTheme.typography.body,
     modifier,
@@ -432,7 +446,7 @@ private fun Body(text: String, modifier: Modifier = Modifier, color: Boolean = f
 )
 
 @Composable
-private fun Label(text: String) =
+internal fun Label(text: String) =
     MetroText(text, MetroTheme.typography.caption, Modifier.padding(top = 12.dp), color = MetroTheme.colors.secondary)
 
 /** For a link line on pages outside this file. */
@@ -440,6 +454,11 @@ private fun Label(text: String) =
 fun TapLink(text: String, onClick: () -> Unit) = MetroLink(text, onClick)
 
 /** Whether share by tap shows at all, and which lists are tap-shared (for glyphs and menus). */
-data class TapAvailability(val available: Boolean = false, val shared: Set<String> = emptySet())
+data class TapAvailability(
+    val available: Boolean = false,
+    val shared: Set<String> = emptySet(),
+    /** "this phone only": pairing by code, Wi-Fi sync and paired phones apply (spec 013). */
+    val local: Boolean = false
+)
 
 internal fun TapController.canOffer(localOnly: Boolean) = hasNfc && localOnly

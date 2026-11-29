@@ -72,6 +72,8 @@ fun SettingsScreen(
     onOpenSyncAccount: () -> Unit,
     onOpenSyncLog: () -> Unit = {},
     onOpenLicenses: () -> Unit = {},
+    /** "paired phones" (spec 013); null hides it (not "this phone only"). */
+    onOpenPairedPhones: (() -> Unit)? = null,
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val theme by viewModel.theme.collectAsStateWithLifecycle()
@@ -85,6 +87,7 @@ fun SettingsScreen(
         onOpenSyncAccount = onOpenSyncAccount,
         onOpenSyncLog = onOpenSyncLog,
         onOpenLicenses = onOpenLicenses,
+        onOpenPairedPhones = onOpenPairedPhones,
         badge = BadgeState(on = badgeEnabled, allowed = badge.allowed),
         onBadge = badge.onToggle
     )
@@ -148,6 +151,7 @@ fun SettingsContent(
     onOpenSyncAccount: () -> Unit = {},
     onOpenSyncLog: () -> Unit = {},
     onOpenLicenses: () -> Unit = {},
+    onOpenPairedPhones: (() -> Unit)? = null,
     initialPage: Int = 0,
     badge: BadgeState = BadgeState(),
     onBadge: (Boolean) -> Unit = {}
@@ -161,7 +165,7 @@ fun SettingsContent(
     ) { index ->
         when (index) {
             0 -> ThemePage(theme, onMode, onAccent, onStyle, badge, onBadge)
-            1 -> SyncLinks(onOpenSyncAccount, onOpenSyncLog)
+            1 -> SyncLinks(onOpenSyncAccount, onOpenSyncLog, onOpenPairedPhones)
             else -> AboutPage(onOpenLicenses = onOpenLicenses)
         }
     }
@@ -272,7 +276,7 @@ private val MetroStyle.caption: String
 
 /** The sync account and sync log pages have their own routes; this pivot item leads to them. */
 @Composable
-private fun SyncLinks(onOpenAccount: () -> Unit, onOpenLog: () -> Unit) {
+private fun SyncLinks(onOpenAccount: () -> Unit, onOpenLog: () -> Unit, onOpenPaired: (() -> Unit)?) {
     Column(
         Modifier
             .fillMaxSize()
@@ -290,6 +294,14 @@ private fun SyncLinks(onOpenAccount: () -> Unit, onOpenLog: () -> Unit) {
             onOpenLog,
             Modifier.padding(top = MetroDimens.Gutter)
         )
+        onOpenPaired?.let {
+            LinkRow(
+                "paired phones",
+                "phones you share lists with, your groups, and wi-fi sync",
+                it,
+                Modifier.padding(top = MetroDimens.Gutter)
+            )
+        }
     }
 }
 

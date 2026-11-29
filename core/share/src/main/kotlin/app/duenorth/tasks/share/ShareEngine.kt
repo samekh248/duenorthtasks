@@ -33,7 +33,100 @@ class ShareEngine(
         shared
     }
 
-    fun roster(listId: String): Roster = Roster(store.roster(listId))
+    fun roster(listId: String): Roster {
+        val entries = store.roster(listId)
+        val plain = Roster(entries)
+        val owner = groupOf(listId, plain)?.owner
+        return if (owner == null || owner == plain.owner) plain else Roster(entries, groupOwner = owner)
+    }
+
+    // Groups (spec 013)
+
+    /** The group [listId] is in, if its starter put it in one. */
+    fun group(listId: String): GroupTag? = groupOf(listId, Roster(store.roster(listId)))
+
+    private fun groupOf(listId: String, roster: Roster): GroupTag? {
+        val rec = store.records(listId).firstOrNull { it.entity == Fields.LIST && it.field == Fields.GROUP }
+            ?: return null
+        if (rec.author != roster.owner) return null
+        return GroupTag.decode(rec.value)
+    }
+
+    /** Every group this phone is in, with the lists it holds here and everyone in them. */
+    fun groups(): List<Group> = active().mapNotNull { s -> group(s.listId)?.let { it to s.listId } }
+        .groupBy({ it.first.id }, { it })
+        .map { (_, pairs) ->
+            // The group owner's own tag names the group when this phone has one of their lists.
+            val tag = pairs.firstOrNull { (t, id) -> roster(id).owner == t.owner }?.first ?: pairs.first().first
+            val ids = pairs.map { it.second }
+            val members = linkedMapOf<String, String>()
+            ids.forEach { id ->
+                val r = roster(id)
+                r.members.forEach { m -> members.putIfAbsent(m, r.name(m) ?: "someone") }
+            }
+            Group(tag, ids, members)
+        }
+
+    /** A new group started by this phone. */
+    fun newGroup(name: String): GroupTag =
+        GroupTag(Crypto.randomBytes(8).hex(), name.trim().take(GroupTag.MAX_NAME).ifEmpty { "group" }, me.id)
+
+    /** [listId] and the other lists in its group, or [listId] alone. */
+    fun listsInGroupOf(listId: String): List<String> {
+        val tag = group(listId) ?: return listOf(listId)
+        return listOf(listId) + groups().firstOrNull { it.tag.id == tag.id }?.lists.orEmpty().filter { it != listId }
+    }
+
+    /**
+     * Puts [listId] in [tag]'s group (spec 013 FR-1310): starts sharing it if needed, tags it, and
+     * adds everyone already in the group. Those members get the whole list at their next sync
+     * with any phone that has it. Only the list's starter may do this.
+     */
+    fun addToGroup(listId: String, tag: GroupTag, myName: String) = store.transaction {
+        start(listId, myName)
+        val roster = roster(listId)
+        check(roster.owner == me.id) { "only the list's starter can put it in a group" }
+        val members = groups().firstOrNull { it.tag.id == tag.id }?.members.orEmpty() - me.id
+        check((roster.members + members.keys).size <= Roster.MAX_MEMBERS) { "the group is full" }
+        val old = store.records(listId).firstOrNull { it.entity == Fields.LIST && it.field == Fields.GROUP }
+        var clock = nextClock(listId)
+        if (old != null && clock <= old.clock) clock = old.clock.next()
+        store.putRecord(
+            FieldRecord(listId, Fields.LIST, Fields.GROUP, tag.encode(), clock, me.id, old?.clock).signedBy(me)
+        )
+        for ((id, name) in members) if (id !in roster.members) add(listId, id, name)
+    }
+
+    /** Takes [memberId] out of every list in [groupId] this phone may remove people from. */
+    fun removeFromGroup(groupId: String, memberId: String): Int = store.transaction {
+        val lists = groups().firstOrNull { it.tag.id == groupId }?.lists.orEmpty()
+        lists.filter { canRemove(it, memberId) }.onEach { remove(it, memberId) }.size
+    }
+
+    /** Leaves every list in [groupId]. */
+    fun leaveGroup(groupId: String) = store.transaction {
+        groups().firstOrNull { it.tag.id == groupId }?.lists.orEmpty().forEach { leave(it) }
+    }
+
+    private fun canRemove(listId: String, memberId: String): Boolean {
+        val r = roster(listId)
+        val owner = group(listId)?.owner
+        return memberId != me.id && memberId in r.members && memberId != r.owner && (r.owner == me.id || owner == me.id)
+    }
+
+    /**
+     * A list [peerId] sent that this phone doesn't have yet (spec 013 FR-1311): someone put it in
+     * a group both phones are in. It's taken only when its signed roster has this phone and the
+     * sender in it; a list this phone left stays left.
+     */
+    fun adopt(listId: String, bundle: Bundle, peerId: String): ListResult? {
+        if (store.sharedList(listId) != null) return null
+        val r = Roster(bundle.roster.filter { it.list == listId })
+        if (me.id !in r.members || peerId !in r.members) return null
+        val result = receive(listId, bundle)
+        store.saveSharedList(SharedList(listId, owner = r.owner ?: peerId, linkedAt = now()))
+        return result
+    }
 
     /** Adds [peer] to [listId]; the entry spreads to the others on later taps. */
     fun add(listId: String, memberId: String, name: String): RosterEntry = store.transaction {
@@ -53,7 +146,10 @@ class ShareEngine(
     /** Only the starter can remove someone (FR-808). */
     fun remove(listId: String, memberId: String) = store.transaction {
         val roster = roster(listId)
-        check(roster.owner == me.id && memberId != me.id) { "only the starter can remove people" }
+        val groupOwner = group(listId)?.owner
+        check((roster.owner == me.id || groupOwner == me.id) && memberId != me.id && memberId != roster.owner) {
+            "only the starter can remove people"
+        }
         store.addRoster(
             RosterEntry(
                 listId,
@@ -76,6 +172,18 @@ class ShareEngine(
         val name = roster(listId).name(me.id).orEmpty()
         store.addRoster(RosterEntry(listId, me.id, name, RosterKind.LEAVE, me.id, nextClock(listId)).signedBy(me))
         store.saveSharedList(shared.copy(left = true))
+    }
+
+    /**
+     * Unpairs [peerId] (spec 013 FR-1306): forgets its keys, so neither tap, code nor Wi-Fi opens a
+     * link with it again until the two pair afresh, and takes it out of every list this phone
+     * started. Returns how many lists it was taken out of.
+     */
+    fun unpair(peerId: String): Int = store.transaction {
+        val started = active().map { it.listId }.filter { id -> canRemove(id, peerId) }
+        started.forEach { remove(it, peerId) }
+        store.deletePeer(peerId)
+        started.size
     }
 
     /** Lists this phone is still in. */
@@ -170,6 +278,8 @@ class ShareEngine(
         val conflicts = mutableListOf<String>()
         for (r in bundle.records) {
             if (r.list != listId || r.author !in roster.everMembers || !r.verify()) continue
+            // Only a list's starter puts it in a group (spec 013).
+            if (r.entity == Fields.LIST && r.field == Fields.GROUP && r.author != roster.owner) continue
             byAuthor.merge(r.author, 1, Int::plus)
             val old = existing[r.entity to r.field]
             if (old == null) {

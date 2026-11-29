@@ -35,6 +35,9 @@ interface ShareStore {
 
     fun savePeer(peer: Peer)
 
+    /** Forgets a paired phone's keys (spec 013 FR-1306). */
+    fun deletePeer(id: String)
+
     /** The list as the phone holds it now, or null when there is no such list. */
     fun read(listId: String): ListState?
 
@@ -120,6 +123,10 @@ open class MemoryShareStore(var localOnly: Boolean = true) : ShareStore {
 
     override fun savePeer(peer: Peer) {
         peerMap[peer.id] = peer
+    }
+
+    override fun deletePeer(id: String) {
+        peerMap.remove(id)
     }
 
     override fun read(listId: String) = lists[listId]

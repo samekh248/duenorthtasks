@@ -80,7 +80,9 @@ class HomeActions(
     /** "tap to sync" (spec 011); null hides it (no NFC, not "this phone only", or no tap-shared lists). */
     val tapSync: (() -> Unit)? = null,
     /** Lists shared by tap, for their glyph and caption. */
-    val tapShared: Set<String> = emptySet()
+    val tapShared: Set<String> = emptySet(),
+    /** "scan code" to join a list shared by QR code (spec 013); null hides it. */
+    val scanCode: (() -> Unit)? = null
 )
 
 @Composable
@@ -339,7 +341,8 @@ private fun HomeAppBar(
     val menu = listOfNotNull(
         pinned?.let { AppBarMenuItem("unpin from home") { onUnpin(it) } },
         AppBarMenuItem("reorder lists") { actions.reorderLists(null) }.takeIf { section == LISTS },
-        AppBarMenuItem("templates", onClick = actions.openTemplates)
+        AppBarMenuItem("templates", onClick = actions.openTemplates),
+        actions.scanCode?.let { AppBarMenuItem("scan code", onClick = it) }
     ) + hubTail(actions.sync, actions.openSettings) + actions.menuItems
     // Every hub section leads with add, its caption the noun alone (the + is the verb); on stats it
     // adds to today. So search never moves.

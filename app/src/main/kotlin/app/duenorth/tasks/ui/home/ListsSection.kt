@@ -166,4 +166,4 @@ private fun ListRow(
     }
 }
 
-private fun tapCaption(tapShared: Boolean): String? = "shared by tap".takeIf { tapShared }
+private fun tapCaption(tapShared: Boolean): String? = "shared phone to phone".takeIf { tapShared }

@@ -57,7 +57,9 @@ class ReaderSession(
     private val host: ReaderHost,
     private val now: () -> Long = System::currentTimeMillis,
     private val pollMs: Long = 150,
-    private val waitMs: Long = 60_000
+    private val waitMs: Long = 60_000,
+    /** NFC, QR or Wi-Fi (spec 013): what the handshake binds and who may answer. */
+    private val mode: LinkMode = LinkMode.TAP
 ) {
     private val engine = ShareEngine(store, me, now)
 
@@ -74,7 +76,8 @@ class ReaderSession(
     }
 
     private suspend fun session(link: ReaderLink, kind: IntentKind, listId: String?): TapResult {
-        val noise = NoiseXX(true, me)
+        require(kind == IntentKind.SYNC || mode.allowsShare) { "lists are shared by tap or code, not over Wi-Fi" }
+        val noise = NoiseXX(true, me, mode.prologue)
         val nonce = Crypto.randomBytes(32)
         val m2 = link.exchange(
             noise.writeMessage(Wire.encode(Hello1(b64(commitment(me.dhPublic, me.signPublic, nonce)))))
@@ -85,11 +88,31 @@ class ReaderSession(
         if (!Identity.verifyBinding(peerSign, remoteDh, unb64(h2.bind))) throw SecurityException("identity not bound")
         val peerId = peerSign.hex()
         val known = store.peer(peerId)?.takeIf { it.dhPublic == remoteDh.hex() }
+        // Wi-Fi (FR-1305): a phone that wasn't paired hears nothing more, not even this phone's name.
+        if (mode.knownPeersOnly && known == null) return TapResult.Refused("", Refusal.NOT_LINKED)
+        val peerName = h2.name.take(MAX_NAME).ifBlank { known?.name.orEmpty() }
 
         val preview = listId?.let { id ->
             val rows = store.read(id) ?: throw IllegalArgumentException("no list $id")
-            val names = engine.roster(id).let { r -> r.members.mapNotNull { r.name(it) } }.ifEmpty { listOf(myName) }
-            InvitePreview(id, rows.title, rows.tasks.size, names)
+            val group = engine.group(id)
+            if (group == null) {
+                val names = engine.roster(id).let { r ->
+                    r.members.mapNotNull { r.name(it) }
+                }.ifEmpty { listOf(myName) }
+                InvitePreview(id, rows.title, rows.tasks.size, names)
+            } else {
+                // A group goes whole (spec 013): every list in it, and everyone in any of them.
+                val ids = engine.listsInGroupOf(id)
+                val members = engine.groups().firstOrNull { it.tag.id == group.id }?.members?.values?.toList()
+                InvitePreview(
+                    id,
+                    group.name,
+                    ids.sumOf { store.read(it)?.tasks?.size ?: 0 },
+                    members.orEmpty().ifEmpty { listOf(myName) },
+                    group = group.name,
+                    lists = ids.mapNotNull { store.read(it)?.title }
+                )
+            }
         }
         val m3 = noise.writeMessage(
             Wire.encode(
@@ -101,22 +124,22 @@ class ReaderSession(
         suspend fun ask(msg: TapMsg): TapMsg = Wire.decode(recv.decrypt(link.exchange(send.encrypt(Wire.encode(msg)))))
 
         val ready = Wire.decode(recv.decrypt(reply)) as? Ready ?: throw SecurityException("expected ready")
-        ready.refuse?.let { return TapResult.Refused(h2.name, it) }
+        ready.refuse?.let { return TapResult.Refused(peerName, it) }
         val mutual = known != null && ready.knowsYou
 
         return when (kind) {
             IntentKind.SHARE -> share(
                 listId!!,
                 peerId,
-                h2.name,
+                peerName,
                 remoteDh,
                 mutual,
                 SafetyTiles.of(noise.handshakeHash),
                 ::ask
             )
             IntentKind.SYNC -> {
-                if (!mutual) return TapResult.Refused(h2.name, Refusal.NOT_LINKED)
-                sync(peerId, h2.name, ::ask)
+                if (!mutual) return TapResult.Refused(peerName, Refusal.NOT_LINKED)
+                sync(peerId, peerName, ::ask)
             }
         }
     }
@@ -148,26 +171,35 @@ class ReaderSession(
         }
 
         val give: Give
-        var entry: RosterEntry? = null
+        val entries = mutableListOf<RosterEntry>()
+        val ids = engine.listsInGroupOf(listId)
         if (theirs == Answer.SYNC) {
-            val bundle = store.transaction {
-                engine.start(listId, myName)
-                engine.capture(listId)
-                val roster = engine.roster(listId)
-                check(peerId in roster.members || roster.members.size < Roster.MAX_MEMBERS) { "the list is full" }
-                entry =
-                    RosterEntry(listId, peerId, peerName, RosterKind.ADD, me.id, engine.nextClock(listId)).signedBy(me)
-                val all = engine.everything(listId)
-                all.copy(roster = all.roster + entry!!)
+            val bundles = store.transaction {
+                ids.associateWith { id ->
+                    engine.start(id, myName)
+                    engine.capture(id)
+                    val roster = engine.roster(id)
+                    check(peerId in roster.members || roster.members.size < Roster.MAX_MEMBERS) { "the list is full" }
+                    val entry =
+                        RosterEntry(id, peerId, peerName, RosterKind.ADD, me.id, engine.nextClock(id)).signedBy(me)
+                    entries += entry
+                    val all = engine.everything(id)
+                    all.copy(roster = all.roster + entry)
+                }
             }
-            give = Give(Answer.SYNC, listId, bundle = bundle)
+            give = Give(Answer.SYNC, listId, bundle = bundles[listId], more = bundles - listId)
         } else {
-            give = Give(Answer.COPY, listId, copy = store.read(listId))
+            give = Give(
+                Answer.COPY,
+                listId,
+                copy = store.read(listId),
+                moreCopies = ids.filter { it != listId }.mapNotNull(store::read)
+            )
         }
         val done = ask(give) as? Done ?: throw SecurityException("expected done")
         if (!done.ok) return TapResult.Failed("the other phone couldn't add the list")
         store.transaction {
-            entry?.let(store::addRoster)
+            entries.forEach(store::addRoster)
             val old = store.peer(peerId)
             store.savePeer(
                 Peer(peerId, remoteDh.hex(), name, verifiedAt = old?.verifiedAt ?: now(), lastTapAt = now())
@@ -182,8 +214,9 @@ class ReaderSession(
         }
         val summaries = store.transaction { lists.associateWith { engine.summary(it) } }
         val resp = ask(SyncRequest(summaries)) as? SyncResponse ?: throw SecurityException("expected sync reply")
+        // A list the other phone didn't mention is new to it (put in a shared group since): all of it.
         val push = store.transaction {
-            resp.summaries.filterKeys { it in lists }.mapValues { (id, theirs) -> engine.missing(id, theirs) }
+            lists.associateWith { id -> resp.summaries[id]?.let { engine.missing(id, it) } ?: engine.everything(id) }
         }
         ask(SyncPush(push.filterValues { !it.isEmpty })) as? SyncDone ?: throw SecurityException("expected sync done")
         val results = store.transaction {
@@ -198,8 +231,9 @@ class ReaderSession(
                 }
                 r.copy(sent = push[id]?.records?.size ?: 0)
             }
+            val adopted = resp.bundles.filterKeys { it !in lists }.mapNotNull { (id, b) -> engine.adopt(id, b, peerId) }
             store.peer(peerId)?.let { store.savePeer(it.copy(name = peerName, lastTapAt = now())) }
-            out
+            out + adopted
         }
         return TapResult.Synced(peerName, results)
     }
@@ -239,10 +273,12 @@ class CardSession(
     private val me: Identity,
     private val myName: () -> String,
     private val host: CardHost,
-    private val now: () -> Long = System::currentTimeMillis
+    private val now: () -> Long = System::currentTimeMillis,
+    /** NFC, QR or Wi-Fi (spec 013): what the handshake binds and who may talk. */
+    private val mode: LinkMode = LinkMode.TAP
 ) {
     private val engine = ShareEngine(store, me, now)
-    private val noise = NoiseXX(false, me)
+    private val noise = NoiseXX(false, me, mode.prologue)
     private var commit: ByteArray? = null
     private var send: CipherState? = null
     private var recv: CipherState? = null
@@ -254,12 +290,20 @@ class CardSession(
     private var pendingReply: Map<String, Bundle> = emptyMap()
     private var done = false
 
+    /** True once the session has given its last answer; a stream link then closes. */
+    val isFinished: Boolean get() = done
+
     /** Throws [SecurityException] when the reader's messages don't check out. */
     fun handle(input: ByteArray): ByteArray {
         check(!done) { "session over" }
-        if (!noise.isComplete) return handshake(input)
-        val msg = Wire.decode(recv!!.decrypt(input))
-        return send!!.encrypt(Wire.encode(reply(msg)))
+        return try {
+            if (!noise.isComplete) return handshake(input)
+            val msg = Wire.decode(recv!!.decrypt(input))
+            send!!.encrypt(Wire.encode(reply(msg)))
+        } catch (e: SecurityException) {
+            done = true
+            throw e
+        }
     }
 
     private fun handshake(input: ByteArray): ByteArray {
@@ -267,7 +311,14 @@ class CardSession(
             val h1 = Wire.decode(noise.readMessage(input)) as? Hello1 ?: throw SecurityException("expected hello")
             commit = unb64(h1.commit)
             return noise.writeMessage(
-                Wire.encode(Hello2(b64(me.signPublic), b64(me.binding()), myName(), store.isLocalOnly()))
+                Wire.encode(
+                    Hello2(
+                        b64(me.signPublic),
+                        b64(me.binding()),
+                        if (mode.revealName) myName() else "",
+                        store.isLocalOnly()
+                    )
+                )
             )
         }
         val h3 = Wire.decode(noise.readMessage(input)) as? Hello3 ?: throw SecurityException("expected hello")
@@ -282,6 +333,12 @@ class CardSession(
         ) {
             throw SecurityException("commitment broken")
         }
+        // QR (FR-1302): only the phone whose keys were in the scanned code.
+        if (mode.pinnedSign != null &&
+            (sign.hex() != mode.pinnedSign || remoteDh.hex() != mode.pinnedDh)
+        ) {
+            throw SecurityException("not the phone in the code")
+        }
         peerId = sign.hex()
         peerName = h3.name.take(MAX_NAME)
         peerDh = remoteDh.hex()
@@ -291,6 +348,8 @@ class CardSession(
         val known = store.peer(peerId)?.takeIf { it.dhPublic == peerDh } != null
         val mutual = known && h3.knowsYou
         val ready = when {
+            mode.knownPeersOnly && !known -> Ready(false, Refusal.NOT_LINKED)
+            !mode.allowsShare && h3.intent.kind == IntentKind.SHARE -> Ready(known, Refusal.NOT_LINKED)
             !store.isLocalOnly() -> Ready(known, Refusal.NOT_LOCAL_ONLY)
             h3.intent.kind == IntentKind.SYNC && !mutual -> Ready(known, Refusal.NOT_LINKED)
             h3.intent.kind == IntentKind.SHARE && h3.intent.preview == null -> throw SecurityException("no preview")
@@ -329,15 +388,23 @@ class CardSession(
         val (listId, title) = store.transaction {
             val added = if (msg.mode == Answer.SYNC) {
                 val bundle = msg.bundle ?: throw SecurityException("no list")
-                val roster = Roster(store.roster(msg.listId) + bundle.roster)
-                if (me.id !in roster.members) throw SecurityException("not added")
-                // The list's rows first: the share row points at them.
-                val title = engine.receive(msg.listId, bundle).title
-                store.saveSharedList(SharedList(msg.listId, owner = roster.owner ?: peerId, linkedAt = now()))
-                msg.listId to title
+                var title = ""
+                for ((id, b) in mapOf(msg.listId to bundle) + msg.more) {
+                    val roster = Roster(store.roster(id) + b.roster)
+                    if (me.id !in roster.members) throw SecurityException("not added")
+                    // The list's rows first: the share row points at them.
+                    val t = engine.receive(id, b).title
+                    if (id == msg.listId) title = t
+                    if (store.sharedList(id)?.takeIf { !it.left } == null) {
+                        store.saveSharedList(SharedList(id, owner = roster.owner ?: peerId, linkedAt = now()))
+                    }
+                }
+                msg.listId to (p.group ?: title)
             } else {
                 val copy = msg.copy ?: throw SecurityException("no list")
-                store.createCopy(copy) to copy.title
+                val first = store.createCopy(copy)
+                msg.moreCopies.forEach { store.createCopy(it) }
+                first to (p.group ?: copy.title)
             }
             val old = store.peer(peerId)
             store.savePeer(Peer(peerId, peerDh, peerName, verifiedAt = old?.verifiedAt ?: now(), lastTapAt = now()))
@@ -365,6 +432,13 @@ class CardSession(
                     bundles[id] = Bundle(roster = engine.missing(id, theirs).roster)
                 }
             }
+            // Lists they don't have yet: put in a group both phones are in since (spec 013).
+            for (id in engine.listsWith(peerId)) {
+                if (id in msg.summaries) continue
+                engine.capture(id)
+                summaries[id] = engine.summary(id)
+                bundles[id] = engine.everything(id)
+            }
         }
         pendingLists = summaries.keys.toList()
         pendingReply = bundles
@@ -386,8 +460,12 @@ class CardSession(
                 }
                 r.copy(sent = pendingReply[id]?.records?.size ?: 0)
             }
+            val adopted = msg.bundles.filterKeys { it !in pendingLists }.mapNotNull { (id, b) ->
+                count += b.records.size
+                engine.adopt(id, b, peerId)
+            }
             store.peer(peerId)?.let { store.savePeer(it.copy(name = peerName, lastTapAt = now())) }
-            out
+            out + adopted
         }
         done = true
         host.finished(CardOutcome.Synced(peerName, results))

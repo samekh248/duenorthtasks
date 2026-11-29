@@ -35,7 +35,12 @@ import app.duenorth.tasks.ui.search.SearchScreen
 import app.duenorth.tasks.ui.settings.LicensesScreen
 import app.duenorth.tasks.ui.settings.SettingsScreen
 import app.duenorth.tasks.ui.shade.ListShadeScreen
+import app.duenorth.tasks.ui.share.CodeShareScreen
+import app.duenorth.tasks.ui.share.GroupGate
+import app.duenorth.tasks.ui.share.GroupScreen
 import app.duenorth.tasks.ui.share.InviteScreen
+import app.duenorth.tasks.ui.share.PairedPhonesScreen
+import app.duenorth.tasks.ui.share.ScanScreen
 import app.duenorth.tasks.ui.share.TapScreen
 import app.duenorth.tasks.ui.share.TapStatusViewModel
 import app.duenorth.tasks.ui.sharing.SharingScreen
@@ -66,6 +71,10 @@ object Routes {
     const val TEMPLATE_TASK = "templates/task/{id}"
     const val TAP = "tap?list={list}"
     const val INVITE = "invite"
+    const val CODE = "code/{list}"
+    const val SCAN = "scan"
+    const val PAIRED = "settings/paired"
+    const val GROUP = "group/{list}"
 
     fun list(id: String) = "list/$id"
 
@@ -86,6 +95,12 @@ object Routes {
 
     /** Share by tap for [listId], or "tap to sync" without one (spec 011). */
     fun tap(listId: String?) = if (listId == null) "tap" else "tap?list=$listId"
+
+    /** Share [listId] by QR code over Wi-Fi (spec 013). */
+    fun code(listId: String) = "code/$listId"
+
+    /** Put [listId] in a group (spec 013). */
+    fun group(listId: String) = "group/$listId"
 
     fun reorderLists(from: String?) = if (from == null) "lists/reorder" else "lists/reorder?from=$from"
 }
@@ -119,6 +134,7 @@ fun DueNorthNavHost(
     }
     val tapSync = { nav.navigate(Routes.tap(null)) }.takeIf { tap.available && tap.shared.isNotEmpty() }
     val shareByTap: ((String) -> Unit)? = { id: String -> nav.navigate(Routes.tap(id)) }.takeIf { tap.available }
+    val shareByCode: ((String) -> Unit)? = { id: String -> nav.navigate(Routes.code(id)) }.takeIf { tap.local }
     val keepOldPage = fadeOut(tween(1, delayMillis = TURNSTILE_MS))
     NavHost(
         navController = nav,
@@ -146,6 +162,7 @@ fun DueNorthNavHost(
                 openListTemplate = { nav.navigate(Routes.listTemplate(it)) },
                 tapSync = tapSync,
                 tapShared = tap.shared,
+                scanCode = { nav.navigate(Routes.SCAN) }.takeIf { tap.local },
                 menuItems = if (DebugRoutes.GALLERY_ENABLED) {
                     listOf(AppBarMenuItem("component gallery") { nav.navigate(Routes.GALLERY) })
                 } else {
@@ -177,6 +194,7 @@ fun DueNorthNavHost(
                     ),
                     onTap = TapLinks(
                         shareByTap = shareByTap?.let { { it(listId) } },
+                        shareByCode = shareByCode?.let { { it(listId) } },
                         tapSync = { nav.navigate(Routes.tap(null)) }.takeIf { tap.available && listId in tap.shared }
                     )
                 )
@@ -234,7 +252,9 @@ fun DueNorthNavHost(
                 SharingScreen(
                     onClosed = { nav.closeIfOn(entry) },
                     onShade = { id -> nav.navigate(Routes.listShade(id)) },
-                    onShareByTap = shareByTap
+                    onShareByTap = shareByTap,
+                    onShareByCode = shareByCode,
+                    onPutInGroup = { id: String -> nav.navigate(Routes.group(id)) }.takeIf { tap.local }
                 )
             }
         }
@@ -248,7 +268,28 @@ fun DueNorthNavHost(
                 }
             )
         ) { entry ->
-            Page(this) { TapScreen(onDone = { nav.closeIfOn(entry) }) }
+            val sharing = entry.arguments?.getString("list") != null
+            Page(this) {
+                if (sharing) {
+                    GroupGate("share by tap", "DUE NORTH", { TapScreen(onDone = { nav.closeIfOn(entry) }) })
+                } else {
+                    TapScreen(onDone = { nav.closeIfOn(entry) })
+                }
+            }
+        }
+        composable(Routes.CODE) { entry ->
+            Page(this) {
+                GroupGate("share by code", "DUE NORTH", { CodeShareScreen(onDone = { nav.closeIfOn(entry) }) })
+            }
+        }
+        composable(Routes.GROUP) { entry ->
+            Page(this) { GroupScreen(onDone = { nav.closeIfOn(entry) }) }
+        }
+        composable(Routes.SCAN) { entry ->
+            Page(this) { ScanScreen(onDone = { nav.closeIfOn(entry) }) }
+        }
+        composable(Routes.PAIRED) {
+            Page(this) { PairedPhonesScreen() }
         }
         composable(Routes.INVITE) { entry ->
             Page(this) {
@@ -265,7 +306,8 @@ fun DueNorthNavHost(
                 SettingsScreen(
                     onOpenSyncAccount = { nav.navigate(Routes.ACCOUNT) },
                     onOpenSyncLog = { nav.navigate(Routes.SYNC_LOG) },
-                    onOpenLicenses = { nav.navigate(Routes.LICENSES) }
+                    onOpenLicenses = { nav.navigate(Routes.LICENSES) },
+                    onOpenPairedPhones = { nav.navigate(Routes.PAIRED) }.takeIf { tap.local }
                 )
             }
         }
