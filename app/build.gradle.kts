@@ -19,11 +19,13 @@ val localProperties =
         if (file.exists()) file.inputStream().use(::load)
     }
 
+// Trimmed: a stray space or newline pasted into local.properties or a CI secret ends up inside the
+// client ID, and Google then rejects sign-in with "[28444] Developer console is not set up correctly".
 fun secret(name: String): String = (
     localProperties.getProperty(name)
         ?: System.getenv(name.uppercase().replace('.', '_'))
         ?: ""
-    )
+    ).trim()
 
 android {
     namespace = "app.duenorth.tasks"
